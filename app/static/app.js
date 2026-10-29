@@ -370,7 +370,46 @@ document.addEventListener('submit',event=>{
   if(form.id==='targets-form') run(async()=>{const f=new FormData(form), body={}; ['kcal','protein_g','carb_g','fat_g','deficit_kcal'].forEach(k=>body[k]=Number(f.get(k))); await api('/api/targets',json('PUT',body)); state.targets=body; showNotice('已更新');});
   if(form.id==='food-form') run(async()=>{const f=new FormData(form), body={name:String(f.get('name')).trim(),category:String(f.get('category')).trim()}; ['kcal100','protein100','fat100','carb100'].forEach(k=>body[k]=Number(f.get(k))); if(!body.name||!body.category){showNotice('请填写名称和分类');return;} const created=await api('/api/foods',json('POST',body)); let food=created?.id!=null?{...body,...created}:null; if(!food){const found=await api(`/api/foods/search?q=${encodeURIComponent(body.name)}&limit=20`); food=(found.items||[]).find(i=>i.name===body.name);} if(!food){showNotice('食物已创建，请搜索后加入');foodSheet(state.replace);return;} await chooseFood(food);});
 });
-function uploadFile(file) { if(!file)return; const date=state.page==='day'?state.date:dateKey(new Date()), now=new Date(), time=`${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`; const form=new FormData(); form.append('photo',file); form.append('eaten_at',`${date}T${time}`); run(async()=>{showNotice('正在上传照片…'); const result=await api('/api/meals',{method:'POST',body:form}); state.date=date; await openMeal(result.id);}); }
+async function compressImage(file, maxSide=2048, quality=0.85) {
+  let source;
+  try {
+    try { source=await createImageBitmap(file,{imageOrientation:'from-image'}); }
+    catch (_) {
+      const url=URL.createObjectURL(file);
+      try { source=await new Promise((resolve,reject)=>{const img=new Image(); img.onload=()=>resolve(img); img.onerror=()=>reject(new Error('无法解码图片')); img.src=url;}); }
+      finally { URL.revokeObjectURL(url); }
+    }
+    const scale=Math.min(1,maxSide/Math.max(source.width,source.height));
+    const width=Math.max(1,Math.round(source.width*scale)), height=Math.max(1,Math.round(source.height*scale));
+    const canvas=document.createElement('canvas'); canvas.width=width; canvas.height=height;
+    const ctx=canvas.getContext('2d'); if(!ctx)throw new Error('无法压缩图片');
+    ctx.drawImage(source,0,0,width,height);
+    const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('无法压缩图片')),'image/jpeg',quality));
+    return {blob,width,height};
+  } finally { source?.close?.(); }
+}
+function uploadFile(file) {
+  if(!file)return;
+  const date=state.page==='day'?state.date:dateKey(new Date()), now=new Date(), time=`${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+  const status=message=>{showNotice(message); clearTimeout(noticeTimer);};
+  (async()=>{
+    status('正在压缩…');
+    let photo=file, fallback=false;
+    try { const compressed=await compressImage(file); if(compressed.blob.size<=file.size)photo=compressed.blob; }
+    catch (_) { fallback=true; }
+    const form=new FormData(); form.append('photo',photo,photo===file?file.name:'photo.jpg'); form.append('eaten_at',`${date}T${time}`);
+    const progress=percent=>status(`${fallback?'这张图无法压缩，按原图上传 · ':''}正在上传 ${percent}%`);
+    progress(0);
+    let result;
+    try { result=await new Promise((resolve,reject)=>{
+      const xhr=new XMLHttpRequest(); xhr.open('POST','/api/meals'); xhr.timeout=60000;
+      xhr.upload.onprogress=event=>{if(event.lengthComputable)progress(Math.round(event.loaded/event.total*100));};
+      xhr.onload=()=>{if(xhr.status===401){location.href='/login'; reject(new Error('请重新登录')); return;} if(xhr.status<200||xhr.status>=300){reject(new Error('上传失败')); return;} try {const data=JSON.parse(xhr.responseText); if(!data.id)throw new Error('上传失败'); resolve(data);} catch (_) {reject(new Error('上传失败'));}};
+      xhr.onerror=xhr.ontimeout=xhr.onabort=()=>reject(new Error('上传失败')); xhr.send(form);
+    }); } catch(error) { if(error.message!=='请重新登录')showNotice('上传失败，请重试',()=>uploadFile(file)); return; }
+    notice.hidden=true; state.date=date; run(()=>openMeal(result.id));
+  })();
+}
 view.addEventListener('dragover',event=>{if(state.page==='day' && window.innerWidth>640 && event.target.closest('.empty-state')){event.preventDefault();}});
 view.addEventListener('drop',event=>{if(state.page==='day' && window.innerWidth>640 && event.target.closest('.empty-state')){event.preventDefault();uploadFile(event.dataTransfer.files[0]);}});
 let touchStartX=0, touchStartY=0, touchItem=null;
