@@ -142,7 +142,21 @@ async def get_stats(
             }
             for current in _date_range(start, end)
         ]
+        expenditure = {row["date"]: float(row["total_kcal"]) for row in conn.execute(
+            "SELECT date,total_kcal FROM daily_expenditure WHERE date BETWEEN ? AND ?", (start_text, end_text))}
+        paired = [by_day[day]["kcal"] - value for day, value in expenditure.items() if day in by_day]
+        weights = [dict(row) for row in conn.execute(
+            "SELECT date,kg FROM body_weight WHERE date BETWEEN ? AND ? ORDER BY date", (start_text, end_text))]
+        from app.routers.calendar import _target_payload
+        deficit = _target_payload(conn, today)["deficit_kcal"]
         return {
+            "avg_expenditure": round(sum(expenditure.values()) / len(expenditure), 2) if expenditure else 0,
+            "avg_delta": round(sum(paired) / len(paired), 2) if paired else 0,
+            "cumulative_deficit": round(-sum(paired), 2),
+            "deficit_target": deficit,
+            "expenditure_series": [{"date": d.isoformat(), "kcal": expenditure.get(d.isoformat())} for d in _date_range(start, end)],
+            "weight_series": weights,
+            "weight_change": round(weights[-1]["kg"] - weights[0]["kg"], 1) if len(weights) >= 2 else None,
             "from": start_text,
             "to": end_text,
             "days": (end - start).days + 1,

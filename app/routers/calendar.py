@@ -27,7 +27,7 @@ def _number(value: object) -> float:
 
 def _target_payload(conn, effective_date: date) -> dict[str, object]:
     row = conn.execute(
-        """SELECT kcal, protein_g, carb_g, fat_g, effective_from
+        """SELECT kcal, protein_g, carb_g, fat_g, deficit_kcal, effective_from
            FROM targets WHERE effective_from <= ?
            ORDER BY effective_from DESC, id DESC LIMIT 1""",
         (effective_date.isoformat(),),
@@ -39,6 +39,7 @@ def _target_payload(conn, effective_date: date) -> dict[str, object]:
             "carb_g": _number(row["carb_g"]),
             "fat_g": _number(row["fat_g"]),
             "effective_from": row["effective_from"],
+            "deficit_kcal": float(row["deficit_kcal"] if row["deficit_kcal"] is not None else 500),
         }
 
     def setting_number(key: str, default: float) -> float:
@@ -62,6 +63,7 @@ def _target_payload(conn, effective_date: date) -> dict[str, object]:
         "carb_g": carb,
         "fat_g": fat,
         "effective_from": effective_date.isoformat(),
+        "deficit_kcal": 500,
     }
 
 
@@ -78,12 +80,12 @@ async def put_targets(payload: TargetIn) -> dict[str, object]:
     with closing(db.connect()) as conn:
         with conn:
             conn.execute(
-                """INSERT INTO targets (effective_from, kcal, protein_g, carb_g, fat_g)
-                   VALUES (?, ?, ?, ?, ?)
+                """INSERT INTO targets (effective_from, kcal, protein_g, carb_g, fat_g, deficit_kcal)
+                   VALUES (?, ?, ?, ?, ?, ?)
                    ON CONFLICT(effective_from) DO UPDATE SET
                      kcal=excluded.kcal, protein_g=excluded.protein_g,
-                     carb_g=excluded.carb_g, fat_g=excluded.fat_g""",
-                (today.isoformat(), payload.kcal, payload.protein_g, payload.carb_g, payload.fat_g),
+                     carb_g=excluded.carb_g, fat_g=excluded.fat_g, deficit_kcal=excluded.deficit_kcal""",
+                (today.isoformat(), payload.kcal, payload.protein_g, payload.carb_g, payload.fat_g, payload.deficit_kcal),
             )
         return _target_payload(conn, today)
 
@@ -131,8 +133,15 @@ async def get_calendar(month: str | None = None) -> dict[str, object]:
             if row["thumb_key"]:
                 summary["thumb_url"] = "/api/media/" + str(row["thumb_key"]).lstrip("/")
 
-        days = list(grouped.values())
-        logged_days = len(days)
+        logged_days = len(grouped)
+        for row in conn.execute("SELECT date,total_kcal FROM daily_expenditure WHERE date >= ? AND date < ?", (first_day, next_month)):
+            day = row["date"]
+            summary = grouped.setdefault(day, {"date": day, "kcal": 0.0, "protein": 0.0, "count": 0, "thumb_url": None, "meal_ids": []})
+            summary["expenditure"] = float(row["total_kcal"])
+        for summary in grouped.values():
+            summary.setdefault("expenditure", None)
+            summary["delta"] = float(summary["kcal"]) - summary["expenditure"] if summary["expenditure"] is not None else None
+        days = [grouped[key] for key in sorted(grouped)]
         month_kcal_avg = (
             sum(float(day["kcal"]) for day in days) / logged_days if logged_days else 0
         )
@@ -146,3 +155,20 @@ async def get_calendar(month: str | None = None) -> dict[str, object]:
             "month_kcal_avg": round(month_kcal_avg, 2),
             "logged_days": logged_days,
         }
+
+
+@router.get("/api/day/{day}")
+async def get_day(day: str) -> dict[str, object]:
+    from app.routers.stats import _parse_date
+    selected = _parse_date(day, "date", _local_today())
+    if selected.isoformat() != day:
+        raise HTTPException(422, "date 必须是 YYYY-MM-DD")
+    with closing(db.connect()) as conn:
+        intake = float(conn.execute("SELECT COALESCE(SUM(est_kcal),0) FROM meals WHERE deleted_at IS NULL AND substr(eaten_at,1,10)=?", (day,)).fetchone()[0])
+        row = conn.execute("SELECT total_kcal FROM daily_expenditure WHERE date=?", (day,)).fetchone()
+        target = _target_payload(conn, selected)
+        expenditure = float(row[0]) if row else None
+        return {"intake_kcal": intake, "expenditure_kcal": expenditure,
+                "delta_kcal": intake - expenditure if expenditure is not None else None,
+                "remaining_kcal": expenditure - target["deficit_kcal"] if expenditure is not None else target["kcal"] - intake,
+                "target_mode": "deficit" if expenditure is not None else "fixed"}

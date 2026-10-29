@@ -139,6 +139,7 @@ class TargetIn(BaseModel):
     protein_g: float = Field(ge=40, le=300)
     carb_g: float
     fat_g: float
+    deficit_kcal: float = Field(default=500, ge=200, le=1500)
 
 
 class TargetOut(BaseModel):
@@ -149,6 +150,7 @@ class TargetOut(BaseModel):
     carb_g: float
     fat_g: float
     effective_from: date
+    deficit_kcal: float = 500
 
 
 class QuickItem(BaseModel):

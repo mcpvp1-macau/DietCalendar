@@ -64,6 +64,20 @@ CREATE TABLE IF NOT EXISTS targets (
  kcal REAL NOT NULL, protein_g REAL NOT NULL, carb_g REAL NOT NULL, fat_g REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS daily_expenditure (
+ date TEXT PRIMARY KEY, total_kcal REAL NOT NULL, basal_kcal REAL DEFAULT 0,
+ active_kcal REAL DEFAULT 0, source TEXT NOT NULL CHECK(source IN ('manual','apple')),
+ note TEXT DEFAULT '', updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE TABLE IF NOT EXISTS body_weight (
+ date TEXT PRIMARY KEY, kg REAL NOT NULL, source TEXT NOT NULL CHECK(source IN ('manual','apple')),
+ updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE TABLE IF NOT EXISTS imports (
+ id INTEGER PRIMARY KEY, filename TEXT, imported_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+ days_imported INTEGER DEFAULT 0, days_skipped INTEGER DEFAULT 0,
+ range_from TEXT, range_to TEXT, warnings TEXT DEFAULT ''
+);
 CREATE INDEX IF NOT EXISTS idx_meals_eaten_at ON meals(eaten_at);
 CREATE INDEX IF NOT EXISTS idx_items_meal_id ON items(meal_id);
 CREATE INDEX IF NOT EXISTS idx_foods_name ON foods(name);
@@ -114,7 +128,10 @@ def init_db() -> None:
                 conn.execute("ALTER TABLE items ADD COLUMN manual INTEGER DEFAULT 0")
             if "rough" not in item_columns:
                 conn.execute("ALTER TABLE items ADD COLUMN rough INTEGER DEFAULT 0")
-            conn.execute("PRAGMA user_version=5")
+            target_columns = {row["name"] for row in conn.execute("PRAGMA table_info(targets)")}
+            if "deficit_kcal" not in target_columns:
+                conn.execute("ALTER TABLE targets ADD COLUMN deficit_kcal REAL DEFAULT 500")
+            conn.execute("PRAGMA user_version=6")
             if conn.execute("SELECT COUNT(*) FROM foods").fetchone()[0] == 0:
                 load_seed_foods(conn)
     finally:

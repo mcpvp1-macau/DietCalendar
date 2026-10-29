@@ -23,7 +23,7 @@ def test_init_and_seed(tmp_path, monkeypatch):
     try:
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"foods", "meals", "items", "aliases", "targets", "settings", "pantry"} <= tables
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 6
         meal_columns = {
             row[1] for row in conn.execute("PRAGMA table_info(meals)")
         }

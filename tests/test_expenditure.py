@@ -1,0 +1,166 @@
+import io
+import zipfile
+from datetime import timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import db
+from app.config import settings
+from app.main import app
+from app.routers.stats import _local_today
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, 'DB_PATH', tmp_path / 'test.db')
+    monkeypatch.setattr(settings, 'app_secret', 'test-secret')
+    monkeypatch.setattr(settings, 'passcode', '2580')
+    with TestClient(app) as c:
+        c.post('/login', data={'passcode': '2580'})
+        yield c
+
+
+def test_manual_and_day(client):
+    day = _local_today().isoformat()
+    assert client.put(f'/api/expenditure/{day}', json={'total_kcal': 2350}).json()['total_kcal'] == 2350
+    assert client.put(f'/api/expenditure/{day}', json={'basal_kcal': 1700, 'active_kcal': 600}).json()['total_kcal'] == 2300
+    assert client.put(f'/api/expenditure/{day}', json={'total_kcal': 799}).status_code == 422
+    assert client.put(f'/api/expenditure/{day}', json={'basal_kcal': 499}).status_code == 422
+    assert client.put(f'/api/weight/{day}', json={'kg': 72.4}).json()['source'] == 'manual'
+    assert client.put(f'/api/weight/{day}', json={'kg': 301}).status_code == 422
+    assert client.get(f'/api/day/{day}').json()['remaining_kcal'] == 1800
+    assert client.get(f'/api/day/{day}').json()['target_mode'] == 'deficit'
+    assert client.delete(f'/api/expenditure/{day}').status_code == 204
+    assert client.get(f'/api/day/{day}').json()['target_mode'] == 'fixed'
+    assert client.get(f'/api/day/{day}').json()['remaining_kcal'] == 2100
+    assert client.delete(f'/api/weight/{day}').status_code == 204
+
+
+def test_import_stats_and_zip(client):
+    a = (_local_today() - timedelta(days=1)).isoformat()
+    b = _local_today().isoformat()
+    def record(kind, day, value, unit, source, hour='08'):
+        return f'<Record type="HKQuantityTypeIdentifier{kind}" value="{value}" unit="{unit}" startDate="{day} {hour}:00:00 +0800" sourceName="{source}" />'
+    xml = ('<HealthData>' + ''.join([
+        record('BasalEnergyBurned', a, 1600, 'kcal', 'Watch'),
+        record('BasalEnergyBurned', a, 1600, 'kcal', 'iPhone'),
+        record('ActiveEnergyBurned', a, 500, 'kcal', 'Watch'),
+        record('ActiveEnergyBurned', a, 700, 'kcal', 'iPhone'),
+        record('ActiveEnergyBurned', a, 10, 'kJ', 'Watch'),
+        record('BasalEnergyBurned', b, 1800, 'kcal', 'iPhone'),
+        record('BodyMass', a, 160, 'lb', 'Scale'),
+        record('BodyMass', a, 72, 'kg', 'Scale', '09'),
+        record('BodyMass', b, 71, 'kg', 'Scale'),
+    ]) + '</HealthData>').encode()
+    client.put(f'/api/expenditure/{b}', json={'total_kcal': 2500})
+    client.put(f'/api/weight/{b}', json={'kg': 70})
+    with db.connect() as conn:
+        conn.execute("INSERT INTO meals(eaten_at,slot,est_kcal) VALUES(?, 'lunch', 1800)", (a + 'T12:00:00',))
+    result = client.post('/api/expenditure/import', files={'file': ('export.xml', xml, 'application/xml')})
+    assert result.status_code == 200, result.text
+    assert result.json()['days_imported'] == 1
+    assert result.json()['days_skipped'] == 1
+    assert result.json()['weight_days'] == 1
+    assert result.json()['warnings']
+    days = client.get('/api/expenditure', params={'from': a, 'to': b}).json()['days']
+    assert [d['total_kcal'] for d in days] == [2100, 2500]
+    weights = client.get('/api/weight', params={'from': a, 'to': b}).json()['days']
+    assert [w['kg'] for w in weights] == [72, 70]
+    stats = client.get('/api/stats', params={'from': a, 'to': b}).json()
+    assert stats['avg_expenditure'] == 2300
+    assert stats['avg_delta'] == -300
+    assert stats['cumulative_deficit'] == 300
+    assert stats['expenditure_series'] == [{'date': a, 'kcal': 2100}, {'date': b, 'kcal': 2500}]
+    assert stats['weight_change'] == -2
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, 'w') as z:
+        z.writestr('apple_health_export/export.xml', xml)
+    again = client.post('/api/expenditure/import', files={'file': ('export.zip', archive.getvalue(), 'application/zip')})
+    assert again.status_code == 200
+    assert again.json() == result.json()
+    assert client.get('/api/expenditure', params={'from': a, 'to': b}).json()['days'] == days
+    assert len(client.get('/api/imports').json()['imports']) == 2
+
+
+def test_import_limits_and_targets(client, monkeypatch):
+    from app.routers import expenditure
+
+    response = client.get('/api/targets')
+    assert response.json()['deficit_kcal'] == 500
+    payload = {'kcal': 2100, 'protein_g': 130, 'carb_g': 250, 'fat_g': 70, 'deficit_kcal': 600}
+    assert client.put('/api/targets', json=payload).json()['deficit_kcal'] == 600
+    assert client.put('/api/targets', json={**payload, 'deficit_kcal': 199}).status_code == 422
+    monkeypatch.setattr(expenditure, 'MAX_SIZE', 5)
+    too_large = client.post('/api/expenditure/import', files={'file': ('export.xml', b'<HealthData/>', 'application/xml')})
+    assert too_large.status_code == 400 and '500 MB' in too_large.json()['detail']
+    monkeypatch.setattr(expenditure, 'MAX_SIZE', 500 * 1024 * 1024)
+    monkeypatch.setattr(expenditure, 'MAX_SECONDS', -1)
+    timed_out = client.post('/api/expenditure/import', files={'file': ('export.xml', b'<HealthData/>', 'application/xml')})
+    assert timed_out.status_code == 400 and '120 秒' in timed_out.json()['detail']
+    assert client.get('/api/imports').json()['imports'] == []
+
+
+def _health_xml(day, *, value='1600', unit='kcal', kind='BasalEnergyBurned'):
+    return (
+        f'<HealthData><Record type="HKQuantityTypeIdentifier{kind}" value="{value}" '
+        f'unit="{unit}" startDate="{day} 08:00:00 +0800" sourceName="iPhone" /></HealthData>'
+    ).encode()
+
+
+def _zip_bytes(**members):
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, 'w') as z:
+        for filename, content in members.items():
+            z.writestr(filename, content)
+    return archive.getvalue()
+
+
+def test_import_zip_with_single_xml_fallback_and_rounds_lb(client):
+    day = (_local_today() - timedelta(days=2)).isoformat()
+    xml = _health_xml(day, value='161.2', unit='lb', kind='BodyMass')
+    result = client.post(
+        '/api/expenditure/import',
+        files={'file': ('export.zip', _zip_bytes(**{'export_test.xml': xml}), 'application/zip')},
+    )
+    assert result.status_code == 200, result.text
+    expected = round(161.2 * 0.4536, 2)
+    assert client.get('/api/weight', params={'from': day, 'to': day}).json()['days'] == [
+        {'date': day, 'kg': expected, 'source': 'apple'}
+    ]
+
+
+def test_import_zip_with_multiple_xml_requires_original_export(client):
+    day = (_local_today() - timedelta(days=2)).isoformat()
+    payload = _zip_bytes(**{
+        'one.xml': _health_xml(day),
+        'nested/two.xml': _health_xml(day),
+        '__MACOSX/._ignored.xml': b'<ignored />',
+    })
+    result = client.post('/api/expenditure/import', files={'file': ('export.zip', payload, 'application/zip')})
+    assert result.status_code == 400
+    assert '2' in result.json()['detail']
+
+
+def test_import_is_idempotent_and_manual_rows_have_priority(client):
+    imported_day = (_local_today() - timedelta(days=2)).isoformat()
+    xml = _health_xml(imported_day)
+    payload = {'file': ('export.xml', xml, 'application/xml')}
+    first = client.post('/api/expenditure/import', files=payload)
+    second = client.post('/api/expenditure/import', files={'file': ('export.xml', xml, 'application/xml')})
+    assert first.status_code == second.status_code == 200
+    assert first.json()['days_imported'] == second.json()['days_imported'] == 1
+    assert client.get('/api/expenditure', params={'from': imported_day, 'to': imported_day}).json()['days'] == [
+        {'date': imported_day, 'total_kcal': 1600.0, 'basal_kcal': 1600.0, 'active_kcal': 0.0, 'source': 'apple', 'note': ''}
+    ]
+
+    manual_day = (_local_today() - timedelta(days=1)).isoformat()
+    client.put(f'/api/expenditure/{manual_day}', json={'total_kcal': 2400})
+    manual_result = client.post(
+        '/api/expenditure/import',
+        files={'file': ('export.xml', _health_xml(manual_day), 'application/xml')},
+    )
+    assert manual_result.status_code == 200
+    assert manual_result.json()['days_imported'] == 0
+    assert manual_result.json()['days_skipped'] == 1
+    assert client.get('/api/expenditure', params={'from': manual_day, 'to': manual_day}).json()['days'][0]['source'] == 'manual'
