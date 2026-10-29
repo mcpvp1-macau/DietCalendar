@@ -1,5 +1,7 @@
 """本地营养标签 OCR 与文本解析。"""
+import base64
 import re
+import tempfile
 from pathlib import Path
 
 from PIL import Image, ImageFilter, ImageOps
@@ -29,7 +31,7 @@ def _compatible(key, unit):
     return unit in ('g', '克')
 
 
-def _parse_label_text(text: str) -> tuple[dict, int]:
+def _parse_label_text(text: str) -> tuple[dict, set[str]]:
     serving = re.search(r'每(?:份|袋|瓶|罐)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(g|克|ml|毫升)', text, re.I)
     has_per100 = bool(re.search(r'(?:每\s*)?100\s*(?:克|g|毫升|ml)', text, re.I))
     has_serving = bool(re.search(r'每(?:份|袋|瓶|罐)', text))
@@ -43,6 +45,7 @@ def _parse_label_text(text: str) -> tuple[dict, int]:
     found = set()
     anchors = []
     unknown = []
+    consumed_lines = set()
     energy_raw = ''
 
     def assign(key, match, raw):
@@ -57,7 +60,8 @@ def _parse_label_text(text: str) -> tuple[dict, int]:
         result[key] = float(round(value * factor)) if key == 'kcal100' else round(value * factor, 2)
         found.add(key)
 
-    for line_no, line in enumerate(text.splitlines()):
+    lines = text.splitlines()
+    for line_no, line in enumerate(lines):
         labels = list(_LABEL.finditer(line))
         for i, label in enumerate(labels):
             key = label.lastgroup
@@ -68,7 +72,13 @@ def _parse_label_text(text: str) -> tuple[dict, int]:
             match = re.match(r'\s*[:：]?\s*' + _NUMBER_UNIT.pattern, segment, re.I)
             if match and key not in found and _compatible(key, match.group(2)):
                 assign(key, match, line[label.start():label.end()] + match.group(0))
-        if not labels:
+            elif not segment.strip() and key not in found and line_no + 1 < len(lines):
+                next_line = lines[line_no + 1]
+                match = re.fullmatch(r'\s*' + _NUMBER_UNIT.pattern + r'\s*', next_line, re.I)
+                if match and _compatible(key, match.group(2)):
+                    assign(key, match, line[label.start():label.end()] + ' ' + match.group(0).strip())
+                    consumed_lines.add(line_no + 1)
+        if not labels and line_no not in consumed_lines:
             matches = list(_NUMBER_UNIT.finditer(line))
             if len(matches) == 1 and not re.search(r'每(?:份|袋|瓶|罐|\s*100)', line):
                 unknown.append((line_no, matches[0], line))
@@ -96,11 +106,35 @@ def _parse_label_text(text: str) -> tuple[dict, int]:
             'serving_label': serving.group(0) if serving else '', **result,
             'energy_raw': energy_raw, 'confidence': confidence,
             'raw_text': text, 'warnings': warnings}
-    return result_dict, len(found)
+    return result_dict, found
 
 
 def parse_label_text(text: str) -> dict:
     return _parse_label_text(text)[0]
+
+
+def _vlm_transcribe(image_path: Path) -> str | None:
+    import httpx
+    from app.config import Settings
+
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            jpeg = Path(directory) / 'label.jpg'
+            images.to_jpeg(Path(image_path), jpeg, max_side=1100)
+            encoded = base64.b64encode(jpeg.read_bytes()).decode('ascii')
+        settings = Settings()
+        response = httpx.post(
+            settings.ollama_url.rstrip('/') + '/chat/completions',
+            headers={'Authorization': 'Bearer ollama'},
+            json={'model': settings.vision_model, 'messages': [{'role': 'user', 'content': [
+                {'type': 'text', 'text': '逐行转写这张营养成分表里的所有文字，保留数字和单位，不要解释、不要总结。\n只输出表格文字。'},
+                {'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,' + encoded}},
+            ]}], 'temperature': 0, 'max_tokens': 800}, timeout=180)
+        response.raise_for_status()
+        content = response.json()['choices'][0]['message']['content']
+        return content if isinstance(content, str) else None
+    except Exception:
+        return None
 
 
 def read_label(image_path: Path) -> dict:
@@ -113,4 +147,24 @@ def read_label(image_path: Path) -> dict:
         prepared = ImageOps.autocontrast(prepared).filter(ImageFilter.MedianFilter(3))
         results = [_parse_label_text(pytesseract.image_to_string(
             prepared, lang='chi_sim+eng', config=f'--psm {psm}')) for psm in (6, 4)]
-    return max(results, key=lambda result: result[1])[0]
+    ocr, ocr_found = max(results, key=lambda result: len(result[1]))
+    vlm_text = _vlm_transcribe(image_path)
+    vlm, vlm_found = _parse_label_text(vlm_text or '')
+    use_vlm = bool(vlm_text) and len(vlm_found) >= len(ocr_found)
+    result = vlm if use_vlm else ocr
+    result['engine'] = 'vlm' if use_vlm else 'tesseract'
+    result['alt_text'] = ocr['raw_text'] if use_vlm else vlm_text
+    if len(ocr_found) >= 3 and len(vlm_found) >= 3:
+        result['engine'] = 'both'
+        names = {'kcal100': '能量', 'protein100': '蛋白', 'fat100': '脂肪',
+                 'carb100': '碳水', 'fiber100': '膳食纤维', 'sodium100': '钠'}
+        differences = []
+        for key in _LABELS:
+            if key in ocr_found and key in vlm_found:
+                a, b = ocr[key], vlm[key]
+                if abs(a - b) > 0.1 * max(abs(a), abs(b)):
+                    differences.append(f'{names[key]} {a:g}/{b:g}')
+        if differences:
+            result['warnings'].append('两次读数不一致，请核对：' + '、'.join(differences))
+            result['confidence'] *= 0.85
+    return result
