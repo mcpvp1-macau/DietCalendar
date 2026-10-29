@@ -13,21 +13,25 @@ router = APIRouter(tags=["食物"], dependencies=[Depends(require_user)])
 
 
 @router.get("/api/foods/search")
-async def search_foods(q: str = "", limit: int = Query(default=20, ge=1, le=100)) -> dict[str, list[FoodSearchItem]]:
-    """先按名称/别名前缀，再按包含关系搜索食物。"""
+async def search_foods(q: str = "", limit: int = Query(default=20, ge=1, le=50)) -> dict[str, list[FoodSearchItem]]:
+    """按名称匹配程度、名称长度和 ID 确定搜索结果顺序。"""
     if not q:
         return {"items": []}
-    prefix = f"{q}%"
     contains = f"%{q}%"
     with closing(db.connect()) as conn:
         rows = conn.execute(
             """SELECT id, name, category, kcal100, protein100, default_g
                FROM foods
                WHERE name LIKE ? OR alias LIKE ?
-               ORDER BY CASE WHEN name LIKE ? OR alias LIKE ? THEN 0 ELSE 1 END,
-                        name ASC, id ASC
+               ORDER BY CASE
+                          WHEN name = ? THEN 0
+                          WHEN name LIKE ? THEN 1
+                          WHEN name LIKE ? THEN 2
+                          WHEN alias LIKE ? THEN 3
+                        END,
+                        LENGTH(name) ASC, id ASC
                LIMIT ?""",
-            (prefix, contains, prefix, prefix, limit),
+            (contains, contains, q, f"{q}%", contains, contains, limit),
         ).fetchall()
         return {
             "items": [
