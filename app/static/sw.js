@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE = 'dietcal-v1';
+const CACHE = 'dietcal-v2.1';
 const PRECACHE = [
   '/',
   '/static/app.js',
