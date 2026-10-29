@@ -33,3 +33,5 @@ html,body{min-height:100dvh;overflow-x:hidden}body{font-size:var(--text-15);line
 @media(prefers-reduced-motion:reduce){#view.meal-transition{animation:none}}
 
 .item-thumb{width:28px;height:28px;object-fit:cover;border-radius:6px;flex:none}
+
+.toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;cursor:pointer}.toggle small{display:block;color:var(--muted);margin-top:4px}.toggle input{width:22px;height:22px;accent-color:var(--accent);flex:none}

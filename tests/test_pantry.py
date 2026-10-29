@@ -134,3 +134,23 @@ def test_quick_pantry_thumbnails_and_legacy(client):
     updated = client.patch(f"/api/meals/{meal['id']}", json={'items': items})
     assert updated.status_code == 200
     assert updated.json()['items'][0]['thumb_url'].startswith('/api/media/')
+
+
+def test_pantry_serving_calories_only(client):
+    response = client.post('/api/pantry', json={'name': '只填热量', 'serving_kcal': 200, 'default_g': 100})
+    assert response.status_code == 201
+    item = response.json()
+    assert item['kcal100'] == 200
+    assert item['protein100'] == item['fat100'] == item['carb100'] == 0
+    updated = client.put(f"/api/pantry/{item['id']}", json={'name': '只填热量', 'serving_kcal': 200, 'default_g': 100})
+    assert updated.status_code == 200
+    assert updated.json()['kcal100'] == 200
+
+
+def test_quick_inline_custom_food(client):
+    response = client.post('/api/meals/quick', json={'items': [
+        {'name': '自制咖啡', 'grams': 300, 'kcal': 120, 'protein': 3, 'fat': 4, 'carb': 18},
+    ]})
+    assert response.status_code == 200
+    assert response.json()['est_kcal'] == 120
+    assert client.get('/api/pantry', params={'q': '自制咖啡'}).json()['items'] == []
