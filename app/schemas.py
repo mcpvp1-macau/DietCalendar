@@ -161,6 +161,8 @@ class QuickItem(BaseModel):
     food_id: int | None = None
     name: str | None = None
     grams: float = Field(gt=0)
+    method: str = ""
+    is_oil: bool = False
     kcal: float | None = Field(default=None, ge=0)
     protein: float | None = Field(default=None, ge=0)
     fat: float | None = Field(default=None, ge=0)

@@ -48,6 +48,36 @@ def test_modes_and_validation(meal_client):
     assert response.status_code == 422 and response.json()['detail'] == 'manual 模式必须包含一条油条目'
 
 
+def test_manual_oil_and_quick_method(meal_client):
+    client, url = meal_client
+    conn = db.connect()
+    rice_id = conn.execute("SELECT id FROM foods WHERE name='米饭'").fetchone()['id']
+    oil_id = conn.execute("SELECT id FROM foods WHERE name='花生油'").fetchone()['id']
+    conn.close()
+    rice = {'food_id': rice_id, 'name': '米饭', 'grams': 200, 'method': '炒'}
+    oil = {'name': '烹调油', 'grams': 5, 'method': '其他', 'manual': True,
+           'kcal': 45, 'protein': 0, 'fat': 5, 'carb': 0, 'is_oil': True}
+    response = client.patch(url, json={'oil_mode': 'manual', 'items': [rice, oil]})
+    assert response.status_code == 200
+    meal = response.json()
+    assert meal['oil_mode'] == 'manual' and meal['est_kcal'] == pytest.approx(278.4)
+    assert next(item for item in meal['items'] if item['is_oil'])['grams'] == 5
+    rice['method'] = '蒸'
+    meal = client.patch(url, json={'items': [rice, oil]}).json()
+    assert meal['est_kcal'] == pytest.approx(278.4)
+    assert next(item for item in meal['items'] if item['is_oil'])['grams'] == 5
+    unmarked = {key: value for key, value in oil.items() if key != 'is_oil'}
+    assert client.patch(url, json={'oil_mode': 'manual', 'items': [rice, unmarked]}).status_code == 422
+    assert client.patch(url, json={'oil_mode': 'manual', 'items': [rice, {**unmarked, 'food_id': oil_id}]}).json()['items'][1]['is_oil']
+    quick = client.post('/api/meals/quick', json={'items': [
+        {'food_id': rice_id, 'grams': 200, 'method': '炒'},
+        {'name': '油', 'grams': 5, 'kcal': 45, 'protein': 0, 'fat': 5, 'carb': 0, 'is_oil': True},
+    ]})
+    assert quick.status_code == 200
+    items = client.get(f"/api/meals/{quick.json()['id']}").json()['items']
+    assert items[0]['method'] == '炒' and items[1]['is_oil']
+
+
 def test_v7_migration(tmp_path, monkeypatch):
     path = tmp_path / 'old.db'
     conn = sqlite3.connect(path)

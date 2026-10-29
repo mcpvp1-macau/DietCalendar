@@ -261,9 +261,9 @@ async def quick_meal(payload: QuickMeal) -> MealResponse:
                     name = item.name or "未命名"
                 conn.execute(
                     """INSERT INTO items (meal_id, food_id, name_raw, name_norm, grams,
-                       kcal, protein, fat, carb, confidence, user_edited, manual)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)""",
-                    (meal_id, food_id, name, name, item.grams, *nutrients, int(record is None or item.pantry_id is not None)),
+                       kcal, protein, fat, carb, method, is_oil, confidence, user_edited, manual)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)""",
+                    (meal_id, food_id, name, name, item.grams, *nutrients, item.method, int(item.is_oil), int(record is None or item.pantry_id is not None)),
                 )
             rows = conn.execute("SELECT * FROM items WHERE meal_id=? ORDER BY id", (meal_id,)).fetchall()
             total = sum(row["kcal"] for row in rows)
@@ -338,7 +338,12 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
         oil_mode = payload.oil_mode if payload.oil_mode is not None else row["oil_mode"]
         if "oil_mode" in values and payload.oil_mode is None:
             raise HTTPException(422, "油模式不能为空")
-        if payload.oil_mode == "manual" and (payload.items is None or sum(item.is_oil for item in payload.items) != 1):
+        oil_row = conn.execute("SELECT id FROM foods WHERE name=?", ("花生油",)).fetchone()
+        oil_id = oil_row["id"] if oil_row else None
+        def is_oil(raw):
+            return bool(raw.get("is_oil") or (oil_id is not None and raw.get("food_id") == oil_id))
+
+        if payload.oil_mode == "manual" and (payload.items is None or sum(is_oil(item.model_dump()) for item in payload.items) != 1):
             raise HTTPException(422, "manual 模式必须包含一条油条目")
         replacement = []
         if payload.items is not None or row["status"] in ("ready", "confirmed"):
@@ -346,9 +351,9 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                        [dict(item) for item in conn.execute("SELECT * FROM items WHERE meal_id=? ORDER BY id", (meal_id,))])
             for item in sources:
                 raw = item if isinstance(item, dict) else item.model_dump()
-                if raw.get("is_oil"):
+                if is_oil(raw):
                     if oil_mode == "manual":
-                        replacement.append({**raw, "name_raw": raw.get("name_raw") or raw.get("name") or "烹调油",
+                        replacement.append({**raw, "is_oil": True, "name_raw": raw.get("name_raw") or raw.get("name") or "烹调油",
                                             "name_norm": raw.get("name_norm") or raw.get("name_raw") or raw.get("name") or "烹调油",
                                             "method": raw.get("method") or "",
                                             **{key: _number(raw.get(key)) for key in ("grams", "kcal", "protein", "fat", "carb", "confidence")},
