@@ -7,7 +7,7 @@ import tempfile
 import time
 import zipfile
 from contextlib import closing
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from xml.etree import ElementTree as ET
 from zoneinfo import ZoneInfo
@@ -29,6 +29,7 @@ class ExpenditureIn(BaseModel):
     total_kcal: float | None = Field(default=None, ge=800, le=8000, allow_inf_nan=False)
     basal_kcal: float | None = Field(default=None, ge=500, le=4000, allow_inf_nan=False)
     active_kcal: float | None = Field(default=None, ge=0, le=5000, allow_inf_nan=False)
+    last_sample_at: str | None = Field(default=None, pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
     note: str = ""
 
 
@@ -54,7 +55,7 @@ def _range(start: str | None, end: str | None) -> tuple[str, str]:
 @router.get('/api/expenditure')
 def get_expenditure(from_date: str | None = Query(None, alias='from'), to_date: str | None = Query(None, alias='to')):
     with closing(db.connect()) as conn:
-        rows = conn.execute('SELECT date,total_kcal,basal_kcal,active_kcal,source,note FROM daily_expenditure WHERE date BETWEEN ? AND ? ORDER BY date', _range(from_date, to_date)).fetchall()
+        rows = conn.execute('SELECT date,total_kcal,basal_kcal,active_kcal,source,last_sample_at,note FROM daily_expenditure WHERE date BETWEEN ? AND ? ORDER BY date', _range(from_date, to_date)).fetchall()
         return {'days': [dict(row) for row in rows]}
 
 
@@ -171,7 +172,10 @@ def _import_file(path: str, name: str, started: float):
                                     if day not in weights or stamp > weights[day][0]:
                                         weights[day] = (stamp, kg)
                                 else:
-                                    bucket = energy.setdefault(day, {}).setdefault(kind, [0.0, 0.0, False])
+                                    day_energy = energy.setdefault(day, {'last_sample': None})
+                                    if day_energy['last_sample'] is None or stamp > day_energy['last_sample']:
+                                        day_energy['last_sample'] = stamp
+                                    bucket = day_energy.setdefault(kind, [0.0, 0.0, False])
                                     bucket[0] += value
                                     if 'watch' in elem.get('sourceName', '').lower():
                                         bucket[1] += value
@@ -199,9 +203,11 @@ def _import_file(path: str, name: str, started: float):
                     bucket = kinds.get(kind, [0, 0, False])
                     return bucket[1] if bucket[2] else bucket[0]
                 basal, active = round(value('basal'), 1), round(value('active'), 1)
-                conn.execute("""INSERT INTO daily_expenditure(date,total_kcal,basal_kcal,active_kcal,source,note)
-                    VALUES(?,?,?,?, 'apple','') ON CONFLICT(date) DO UPDATE SET total_kcal=excluded.total_kcal,
-                    basal_kcal=excluded.basal_kcal,active_kcal=excluded.active_kcal,source='apple',note='',updated_at=datetime('now','localtime')""", (day, round(basal + active, 1), basal, active))
+                last_sample_at = kinds['last_sample'].strftime('%H:%M') if kinds.get('last_sample') else None
+                conn.execute("""INSERT INTO daily_expenditure(date,total_kcal,basal_kcal,active_kcal,source,last_sample_at,note)
+                    VALUES(?,?,?,?,'apple',?,'') ON CONFLICT(date) DO UPDATE SET total_kcal=excluded.total_kcal,
+                    basal_kcal=excluded.basal_kcal,active_kcal=excluded.active_kcal,source='apple',
+                    last_sample_at=excluded.last_sample_at,note='',updated_at=datetime('now','localtime')""", (day, round(basal + active, 1), basal, active, last_sample_at))
                 imported += 1
             for day, (_, kg) in sorted(weights.items()):
                 row = conn.execute('SELECT source FROM body_weight WHERE date=?', (day,)).fetchone()
@@ -226,10 +232,11 @@ def put_expenditure(day: str, payload: ExpenditureIn):
     if not 800 <= total <= 8000:
         raise HTTPException(422, '总消耗必须在 800–8000 kcal 之间')
     with closing(db.connect()) as conn, conn:
-        conn.execute("""INSERT INTO daily_expenditure(date,total_kcal,basal_kcal,active_kcal,source,note)
-        VALUES(?,?,?,?,'manual',?) ON CONFLICT(date) DO UPDATE SET total_kcal=excluded.total_kcal,
-        basal_kcal=excluded.basal_kcal,active_kcal=excluded.active_kcal,source='manual',note=excluded.note,updated_at=datetime('now','localtime')""", (day,total,basal,active,payload.note))
-        return dict(conn.execute('SELECT date,total_kcal,basal_kcal,active_kcal,source,note FROM daily_expenditure WHERE date=?', (day,)).fetchone())
+        conn.execute("""INSERT INTO daily_expenditure(date,total_kcal,basal_kcal,active_kcal,source,last_sample_at,note)
+        VALUES(?,?,?,?, 'manual',?,?) ON CONFLICT(date) DO UPDATE SET total_kcal=excluded.total_kcal,
+        basal_kcal=excluded.basal_kcal,active_kcal=excluded.active_kcal,source='manual',
+        last_sample_at=excluded.last_sample_at,note=excluded.note,updated_at=datetime('now','localtime')""", (day,total,basal,active,payload.last_sample_at,payload.note))
+        return dict(conn.execute('SELECT date,total_kcal,basal_kcal,active_kcal,source,last_sample_at,note FROM daily_expenditure WHERE date=?', (day,)).fetchone())
 
 
 @router.delete('/api/expenditure/{day}', status_code=204)
@@ -268,3 +275,20 @@ def get_imports(limit: int = Query(10, ge=1, le=100)):
         rows = conn.execute('SELECT filename,imported_at,days_imported,days_skipped,range_from,range_to,warnings FROM imports ORDER BY id DESC LIMIT ?', (limit,)).fetchall()
         items = [{**dict(row), 'warnings': json.loads(row['warnings'] or '[]')} for row in rows]
         return {'items': items, 'imports': items}
+
+
+@router.delete('/api/imports', dependencies=[Depends(require_user)])
+def clear_imports():
+    with closing(db.connect()) as conn, conn:
+        # 仅清除 imports 日志；绝不级联删除 daily_expenditure 或 body_weight 数据。
+        cleared = conn.execute('DELETE FROM imports').rowcount
+        return {'cleared': cleared}
+
+
+@router.delete('/api/imports/{import_id}', status_code=204, dependencies=[Depends(require_user)])
+def delete_import(import_id: int):
+    with closing(db.connect()) as conn, conn:
+        # 单条删除也只操作 imports；绝不级联删除 daily_expenditure 或 body_weight 数据。
+        deleted = conn.execute('DELETE FROM imports WHERE id=?', (import_id,)).rowcount
+        if not deleted:
+            raise HTTPException(404, '导入记录不存在')

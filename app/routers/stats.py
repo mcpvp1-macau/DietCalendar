@@ -84,6 +84,7 @@ async def get_stats(
             (start_text, end_text),
         ).fetchall()
 
+        meal_days = {str(row["day"]) for row in meal_rows if float(row["kcal"] or 0) > 0}
         by_day: dict[str, dict[str, float]] = {}
         by_slot: dict[str, dict[str, float]] = {
             slot: {"kcal": 0.0, "count": 0} for slot in ("breakfast", "lunch", "dinner", "snack")
@@ -92,17 +93,19 @@ async def get_stats(
             day = by_day.setdefault(str(row["day"]), {"kcal": 0.0, "protein": 0.0})
             day["kcal"] += float(row["kcal"] or 0)
             day["protein"] += float(row["protein"] or 0)
-            slot = row["slot"] if row["slot"] in by_slot else "snack"
-            by_slot[slot]["kcal"] += float(row["kcal"] or 0)
-            by_slot[slot]["count"] += 1
+            if str(row["day"]) in meal_days:
+                slot = row["slot"] if row["slot"] in by_slot else "snack"
+                by_slot[slot]["kcal"] += float(row["kcal"] or 0)
+                by_slot[slot]["count"] += 1
 
-        logged_days = len(by_day)
-        total_kcal = sum(day["kcal"] for day in by_day.values())
-        total_protein = sum(day["protein"] for day in by_day.values())
+        logged_days = len(meal_days)
+        effective_data = [by_day[day] for day in meal_days]
+        total_kcal = sum(day["kcal"] for day in effective_data)
+        total_protein = sum(day["protein"] for day in effective_data)
         on_target_days = sum(
-            0.9 * target_kcal <= day["kcal"] <= 1.1 * target_kcal for day in by_day.values()
+            0.9 * target_kcal <= day["kcal"] <= 1.1 * target_kcal for day in effective_data
         )
-        protein_hit_days = sum(day["protein"] >= target_protein for day in by_day.values())
+        protein_hit_days = sum(day["protein"] >= target_protein for day in effective_data)
 
         for values in by_slot.values():
             if values["count"]:
@@ -114,7 +117,10 @@ async def get_stats(
                       COALESCE(SUM(i.carb), 0) AS carb
                FROM items i JOIN meals m ON m.id=i.meal_id
                WHERE m.deleted_at IS NULL
-                 AND substr(m.eaten_at, 1, 10) BETWEEN ? AND ?""",
+                 AND substr(m.eaten_at, 1, 10) BETWEEN ? AND ?
+                 AND EXISTS (SELECT 1 FROM meals valid
+                             WHERE valid.deleted_at IS NULL AND valid.est_kcal > 0
+                               AND substr(valid.eaten_at, 1, 10) = substr(m.eaten_at, 1, 10))""",
             (start_text, end_text),
         ).fetchone()
         protein_cal = float(macro["protein"] or 0) * 4
@@ -144,13 +150,18 @@ async def get_stats(
         ]
         expenditure = {row["date"]: float(row["total_kcal"]) for row in conn.execute(
             "SELECT date,total_kcal FROM daily_expenditure WHERE date BETWEEN ? AND ?", (start_text, end_text))}
-        paired = [by_day[day]["kcal"] - value for day, value in expenditure.items() if day in by_day]
+        matched_expenditure = {day: expenditure[day] for day in meal_days if day in expenditure}
+        paired = [by_day[day]["kcal"] - value for day, value in matched_expenditure.items()]
         weights = [dict(row) for row in conn.execute(
             "SELECT date,kg FROM body_weight WHERE date BETWEEN ? AND ? ORDER BY date", (start_text, end_text))]
         from app.routers.calendar import _target_payload
         deficit = _target_payload(conn, today)["deficit_kcal"]
         return {
-            "avg_expenditure": round(sum(expenditure.values()) / len(expenditure), 2) if expenditure else 0,
+            "avg_expenditure": round(sum(matched_expenditure.values()) / len(matched_expenditure), 2) if matched_expenditure else 0,
+            "effective_days": logged_days,
+            "days_with_expenditure": len(matched_expenditure),
+            "comparison_series": [{"date": day, "intake": round(by_day[day]["kcal"], 2),
+                                   "expenditure": expenditure.get(day)} for day in sorted(meal_days)],
             "avg_delta": round(sum(paired) / len(paired), 2) if paired else 0,
             "cumulative_deficit": round(-sum(paired), 2),
             "deficit_target": deficit,

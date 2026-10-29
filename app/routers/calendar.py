@@ -165,10 +165,13 @@ async def get_day(day: str) -> dict[str, object]:
         raise HTTPException(422, "date 必须是 YYYY-MM-DD")
     with closing(db.connect()) as conn:
         intake = float(conn.execute("SELECT COALESCE(SUM(est_kcal),0) FROM meals WHERE deleted_at IS NULL AND substr(eaten_at,1,10)=?", (day,)).fetchone()[0])
-        row = conn.execute("SELECT total_kcal FROM daily_expenditure WHERE date=?", (day,)).fetchone()
+        row = conn.execute("SELECT total_kcal,last_sample_at FROM daily_expenditure WHERE date=?", (day,)).fetchone()
         target = _target_payload(conn, selected)
         expenditure = float(row[0]) if row else None
+        last_sample_at = row[1] if row else None
+        expenditure_partial = expenditure is not None and selected == _local_today() and (not last_sample_at or last_sample_at < "23:59")
         return {"intake_kcal": intake, "expenditure_kcal": expenditure,
                 "delta_kcal": intake - expenditure if expenditure is not None else None,
                 "remaining_kcal": expenditure - target["deficit_kcal"] if expenditure is not None else target["kcal"] - intake,
-                "target_mode": "deficit" if expenditure is not None else "fixed"}
+                "target_mode": "deficit" if expenditure is not None else "fixed",
+                "expenditure_partial": expenditure_partial}

@@ -23,7 +23,8 @@ def test_init_and_seed(tmp_path, monkeypatch):
     try:
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"foods", "meals", "items", "aliases", "targets", "settings", "pantry"} <= tables
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert "last_sample_at" in {row[1] for row in conn.execute("PRAGMA table_info(daily_expenditure)")}
         meal_columns = {
             row[1] for row in conn.execute("PRAGMA table_info(meals)")
         }
@@ -60,6 +61,36 @@ def test_seed_csv_format():
     for row in rows:
         for index in (3, 4, 5, 6):
             float(row[index])
+
+
+def test_v6_database_migrates_expenditure_timestamp_without_data_loss(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "v6.db")
+    conn = db.connect()
+    try:
+        conn.execute("""CREATE TABLE daily_expenditure (
+            date TEXT PRIMARY KEY, total_kcal REAL NOT NULL, basal_kcal REAL DEFAULT 0,
+            active_kcal REAL DEFAULT 0, source TEXT NOT NULL CHECK(source IN ('manual','apple')),
+            note TEXT DEFAULT '', updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+        )""")
+        conn.execute(
+            "INSERT INTO daily_expenditure(date,total_kcal,basal_kcal,active_kcal,source,note) VALUES(?,?,?,?,?,?)",
+            ("2026-10-28", 2358, 1800, 558, "apple", "保留"),
+        )
+        conn.execute("PRAGMA user_version=6")
+        conn.commit()
+    finally:
+        conn.close()
+
+    db.init_db()
+    conn = db.connect()
+    try:
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(daily_expenditure)")}
+        row = conn.execute("SELECT total_kcal, note, last_sample_at FROM daily_expenditure WHERE date='2026-10-28'").fetchone()
+        assert "last_sample_at" in columns
+        assert (row["total_kcal"], row["note"], row["last_sample_at"]) == (2358, "保留", None)
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
+    finally:
+        conn.close()
 
 
 if __name__ == "__main__":

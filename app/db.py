@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS daily_expenditure (
  date TEXT PRIMARY KEY, total_kcal REAL NOT NULL, basal_kcal REAL DEFAULT 0,
  active_kcal REAL DEFAULT 0, source TEXT NOT NULL CHECK(source IN ('manual','apple')),
+ last_sample_at TEXT DEFAULT NULL,
  note TEXT DEFAULT '', updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 CREATE TABLE IF NOT EXISTS body_weight (
@@ -131,7 +132,10 @@ def init_db() -> None:
             target_columns = {row["name"] for row in conn.execute("PRAGMA table_info(targets)")}
             if "deficit_kcal" not in target_columns:
                 conn.execute("ALTER TABLE targets ADD COLUMN deficit_kcal REAL DEFAULT 500")
-            conn.execute("PRAGMA user_version=6")
+            expenditure_columns = {row["name"] for row in conn.execute("PRAGMA table_info(daily_expenditure)")}
+            if "last_sample_at" not in expenditure_columns:
+                conn.execute("ALTER TABLE daily_expenditure ADD COLUMN last_sample_at TEXT DEFAULT NULL")
+            conn.execute("PRAGMA user_version=7")
             if conn.execute("SELECT COUNT(*) FROM foods").fetchone()[0] == 0:
                 load_seed_foods(conn)
     finally:
