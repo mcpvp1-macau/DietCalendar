@@ -46,7 +46,11 @@ docker compose up -d --build --force-recreate
 bash scripts/maintenance.sh
 ```
 
-脚本清理 7 天前的悬空镜像和构建缓存；也可用 `docker system df` 手动检查 Docker 空间占用。SQLite 数据库超过 50 MB 时，脚本才会自动执行 `VACUUM`。
+- 构建缓存上限 2 GB，超出时按 LRU 淘汰。
+- 悬空镜像按 7 天清理，保留近期可回滚的镜像。
+- Docker Images + Build Cache 合计超过 3 GB，或 `data/` 超过 3 GB 时，脚本输出告警。
+
+SQLite 数据库超过 50 MB 时，脚本才会自动执行 `VACUUM`。
 
 ## 5. 换端口
 
