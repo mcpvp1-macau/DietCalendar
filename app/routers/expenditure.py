@@ -105,20 +105,31 @@ def _is_system_zip_member(filename: str) -> bool:
 
 
 def _find_zip_xml(container: zipfile.ZipFile):
-    members = [
-        info for info in container.infolist()
-        if not info.is_dir() and not _is_system_zip_member(info.filename)
-    ]
-    export_members = [info for info in members if info.filename.rsplit('/', 1)[-1] == 'export.xml']
-    if export_members:
-        return export_members[0]
+    xml_members = []
+    for info in container.infolist():
+        if info.is_dir() or _is_system_zip_member(info.filename):
+            continue
+        basename = info.filename.replace('\\', '/').rsplit('/', 1)[-1]
+        if not basename.lower().endswith('.xml') or basename.casefold() == 'export_cda.xml':
+            continue
+        xml_members.append(info)
 
-    xml_members = [info for info in members if info.filename.rsplit('/', 1)[-1].lower().endswith('.xml')]
+    if not xml_members:
+        raise HTTPException(400, '没找到健康数据 XML（export.xml/导出.xml）')
+
+    standard_names = {'export.xml', '导出.xml'}
+    standard_members = [
+        info for info in xml_members
+        if info.filename.replace('\\', '/').rsplit('/', 1)[-1].casefold() in standard_names
+    ]
+    if standard_members:
+        return standard_members[0], None
     if len(xml_members) == 1:
-        return xml_members[0]
-    if len(xml_members) > 1:
-        raise HTTPException(400, f'压缩包里有 {len(xml_members)} 个 XML，请上传健康 App 导出的原始压缩包')
-    raise HTTPException(400, 'ZIP 中未找到 export.xml')
+        return xml_members[0], None
+
+    member = max(xml_members, key=lambda info: info.file_size)
+    basename = member.filename.replace('\\', '/').rsplit('/', 1)[-1]
+    return member, f'压缩包内有多个 XML，已选择最大的 {basename}'
 
 
 def _import_file(path: str, name: str, started: float):
@@ -130,10 +141,11 @@ def _import_file(path: str, name: str, started: float):
     try:
         with closing(zipfile.ZipFile(path) if name.lower().endswith('.zip') else open(path, 'rb')) as container:
             if isinstance(container, zipfile.ZipFile):
-                member = _find_zip_xml(container)
+                member, selection_warning = _find_zip_xml(container)
                 _check_limits(started, member.file_size)
                 source = container.open(member)
             else:
+                selection_warning = None
                 source = container
             with closing(source):
                 context = ET.iterparse(_LimitedReader(source, started), events=('start', 'end'))
@@ -169,6 +181,8 @@ def _import_file(path: str, name: str, started: float):
                     elem.clear()
                     root.clear()
         warnings = []
+        if selection_warning:
+            warnings.append(selection_warning)
         if skipped_units:
             warnings.append(f'跳过 {skipped_units} 条不支持的单位记录')
         if invalid:
@@ -252,4 +266,5 @@ def delete_weight(day: str):
 def get_imports(limit: int = Query(10, ge=1, le=100)):
     with closing(db.connect()) as conn:
         rows = conn.execute('SELECT filename,imported_at,days_imported,days_skipped,range_from,range_to,warnings FROM imports ORDER BY id DESC LIMIT ?', (limit,)).fetchall()
-        return {'imports': [{**dict(row), 'warnings': json.loads(row['warnings'] or '[]')} for row in rows]}
+        items = [{**dict(row), 'warnings': json.loads(row['warnings'] or '[]')} for row in rows]
+        return {'items': items, 'imports': items}

@@ -63,6 +63,12 @@ def test_import_stats_and_zip(client):
     assert result.json()['days_skipped'] == 1
     assert result.json()['weight_days'] == 1
     assert result.json()['warnings']
+    imports = client.get('/api/imports').json()
+    assert imports['items']
+    assert imports['items'][0]['filename'] == 'export.xml'
+    assert imports['items'][0]['days_imported'] == result.json()['days_imported']
+    assert imports['items'][0]['days_skipped'] == result.json()['days_skipped']
+    assert imports['imports'] == imports['items']
     days = client.get('/api/expenditure', params={'from': a, 'to': b}).json()['days']
     assert [d['total_kcal'] for d in days] == [2100, 2500]
     weights = client.get('/api/weight', params={'from': a, 'to': b}).json()['days']
@@ -80,7 +86,7 @@ def test_import_stats_and_zip(client):
     assert again.status_code == 200
     assert again.json() == result.json()
     assert client.get('/api/expenditure', params={'from': a, 'to': b}).json()['days'] == days
-    assert len(client.get('/api/imports').json()['imports']) == 2
+    assert len(client.get('/api/imports').json()['items']) == 2
 
 
 def test_import_limits_and_targets(client, monkeypatch):
@@ -98,7 +104,7 @@ def test_import_limits_and_targets(client, monkeypatch):
     monkeypatch.setattr(expenditure, 'MAX_SECONDS', -1)
     timed_out = client.post('/api/expenditure/import', files={'file': ('export.xml', b'<HealthData/>', 'application/xml')})
     assert timed_out.status_code == 400 and '120 秒' in timed_out.json()['detail']
-    assert client.get('/api/imports').json()['imports'] == []
+    assert client.get('/api/imports').json()['items'] == []
 
 
 def _health_xml(day, *, value='1600', unit='kcal', kind='BasalEnergyBurned'):
@@ -130,16 +136,39 @@ def test_import_zip_with_single_xml_fallback_and_rounds_lb(client):
     ]
 
 
-def test_import_zip_with_multiple_xml_requires_original_export(client):
+def test_import_zip_with_multiple_xml_uses_largest_candidate(client):
     day = (_local_today() - timedelta(days=2)).isoformat()
+    smaller = _health_xml(day, value='1500')
+    larger = _health_xml(day, value='1600') + b' ' * 32
     payload = _zip_bytes(**{
-        'one.xml': _health_xml(day),
-        'nested/two.xml': _health_xml(day),
+        'one.xml': smaller,
+        'nested/two.xml': larger,
         '__MACOSX/._ignored.xml': b'<ignored />',
     })
     result = client.post('/api/expenditure/import', files={'file': ('export.zip', payload, 'application/zip')})
+    assert result.status_code == 200, result.text
+    assert result.json()['warnings'] == ['压缩包内有多个 XML，已选择最大的 two.xml']
+    assert client.get('/api/expenditure', params={'from': day, 'to': day}).json()['days'][0]['basal_kcal'] == 1600
+
+
+def test_import_zip_prefers_chinese_export_over_cda(client):
+    day = (_local_today() - timedelta(days=2)).isoformat()
+    payload = _zip_bytes(**{
+        'apple_health_export/export_cda.xml': b'<ClinicalDocument />',
+        'apple_health_export/导出.xml': _health_xml(day),
+    })
+    result = client.post('/api/expenditure/import', files={'file': ('export.zip', payload, 'application/zip')})
+    assert result.status_code == 200, result.text
+    assert result.json()['days_imported'] == 1
+
+
+def test_import_zip_with_only_cda_is_rejected(client):
+    result = client.post(
+        '/api/expenditure/import',
+        files={'file': ('export.zip', _zip_bytes(**{'apple_health_export/export_cda.xml': b'<ClinicalDocument />'}), 'application/zip')},
+    )
     assert result.status_code == 400
-    assert '2' in result.json()['detail']
+    assert '没找到健康数据 XML（export.xml/导出.xml）' in result.json()['detail']
 
 
 def test_import_is_idempotent_and_manual_rows_have_priority(client):
