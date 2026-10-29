@@ -1,8 +1,4 @@
-from pathlib import Path
-
 import pytest
-from PIL import Image, ImageDraw, ImageFont
-
 from app.services import label_ocr
 from app.services.label_ocr import parse_label_text, read_label
 
@@ -44,44 +40,19 @@ def test_unrecognized_and_ordered_rows():
     assert parse_label_text('蛋白质 30mg')['protein100'] == 0
 
 
-def test_read_label_preprocess(tmp_path, monkeypatch):
+def test_vlm_failure_returns_empty_fields(tmp_path, monkeypatch):
     monkeypatch.setattr(label_ocr, '_vlm_transcribe', lambda _: None)
-    font_paths = ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/System/Library/Fonts/PingFang.ttc']
-    font_path = next((p for p in font_paths if Path(p).exists()), None)
-    if not font_path:
-        pytest.skip('No test font available')
-    image = Image.new('RGB', (800, 600), 'white')
-    draw = ImageDraw.Draw(image)
-    font = ImageFont.truetype(font_path, 48)
-    draw.text((40, 80), '能量 Energy 284kJ', font=font, fill='black')
-    draw.text((40, 160), '蛋白质 Protein 3.1g', font=font, fill='black')
-    path = tmp_path / 'label.png'
-    image.save(path)
-    assert read_label(path)['kcal100'] == 68
+    result = read_label(tmp_path / 'label.png')
+    assert result['engine'] == 'vlm' and result['raw_text'] == ''
+    assert result['confidence'] == 0
+    assert all(result[key] == 0 for key in ('kcal100', 'protein100', 'fat100', 'carb100', 'fiber100', 'sodium100'))
+    assert result['warnings'] == ['没读到营养成分表，请手动填写']
 
 
-def test_vlm_garbled_falls_back_to_tesseract(tmp_path, monkeypatch):
-    import pytesseract
-
-    path = tmp_path / 'label.png'
-    Image.new('RGB', (20, 20), 'white').save(path)
+def test_read_label_uses_vlm_text(tmp_path, monkeypatch):
     text = '能量 284kJ\n蛋白质 3.1g\n脂肪 3.7g\n碳水 4.8g\n钠 62mg'
-    monkeypatch.setattr(pytesseract, 'image_to_string', lambda *args, **kwargs: text)
-    monkeypatch.setattr(label_ocr, '_vlm_transcribe', lambda _: '乱码')
-    result = read_label(path)
-    assert result['engine'] == 'tesseract' and result['raw_text'] == text
-    assert result['alt_text'] == '乱码' and result['protein100'] == 3.1
-
-
-def test_cross_check_disagreement(tmp_path, monkeypatch):
-    import pytesseract
-
-    path = tmp_path / 'label.png'
-    Image.new('RGB', (20, 20), 'white').save(path)
-    text = '能量 284kJ\n蛋白质 3.1g\n脂肪 3.7g\n碳水 4.8g\n钠 62mg'
-    monkeypatch.setattr(pytesseract, 'image_to_string', lambda *args, **kwargs: text)
-    monkeypatch.setattr(label_ocr, '_vlm_transcribe', lambda _: text.replace('3.1g', '3.5g'))
-    result = read_label(path)
-    assert result['engine'] == 'both' and result['protein100'] == 3.5
-    assert any('不一致' in warning and '蛋白 3.1/3.5' in warning for warning in result['warnings'])
-    assert result['confidence'] == pytest.approx(0.85)
+    monkeypatch.setattr(label_ocr, '_vlm_transcribe', lambda _: text)
+    result = read_label(tmp_path / 'label.png')
+    assert result['engine'] == 'vlm' and result['raw_text'] == text
+    assert (result['kcal100'], result['protein100'], result['fat100'], result['carb100']) == (68, 3.1, 3.7, 4.8)
+    assert 'alt_text' not in result

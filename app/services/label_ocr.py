@@ -1,10 +1,9 @@
-"""本地营养标签 OCR 与文本解析。"""
+"""标签识别只用本地 Ollama，禁止接入任何云 API。"""
 import base64
 import re
 import tempfile
 from pathlib import Path
-
-from PIL import Image, ImageFilter, ImageOps
+from urllib.parse import urlsplit
 
 # Register HEIF support for images opened directly by Pillow.
 from app.services import images  # noqa: F401
@@ -123,13 +122,16 @@ def _vlm_transcribe(image_path: Path) -> str | None:
             images.to_jpeg(Path(image_path), jpeg, max_side=1100)
             encoded = base64.b64encode(jpeg.read_bytes()).decode('ascii')
         settings = Settings()
+        url = urlsplit(settings.ollama_url)
+        if url.scheme != 'http' or url.hostname not in ('localhost', '127.0.0.1', '::1', 'host.docker.internal') or url.username or url.password:
+            return None
         response = httpx.post(
             settings.ollama_url.rstrip('/') + '/chat/completions',
             headers={'Authorization': 'Bearer ollama'},
-            json={'model': settings.vision_model, 'messages': [{'role': 'user', 'content': [
+            json={'model': 'qwen3-vl:4b-instruct', 'messages': [{'role': 'user', 'content': [
                 {'type': 'text', 'text': '逐行转写这张营养成分表里的所有文字，保留数字和单位，不要解释、不要总结。\n只输出表格文字。'},
                 {'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,' + encoded}},
-            ]}], 'temperature': 0, 'max_tokens': 800}, timeout=180)
+            ]}], 'temperature': 0, 'max_tokens': 800}, timeout=180, trust_env=False)
         response.raise_for_status()
         content = response.json()['choices'][0]['message']['content']
         return content if isinstance(content, str) else None
@@ -138,33 +140,9 @@ def _vlm_transcribe(image_path: Path) -> str | None:
 
 
 def read_label(image_path: Path) -> dict:
-    import pytesseract
-
-    with Image.open(image_path) as image:
-        prepared = ImageOps.exif_transpose(image).convert('L')
-        if prepared.width < 2000:
-            prepared = prepared.resize((2000, round(prepared.height * 2000 / prepared.width)), Image.Resampling.LANCZOS)
-        prepared = ImageOps.autocontrast(prepared).filter(ImageFilter.MedianFilter(3))
-        results = [_parse_label_text(pytesseract.image_to_string(
-            prepared, lang='chi_sim+eng', config=f'--psm {psm}')) for psm in (6, 4)]
-    ocr, ocr_found = max(results, key=lambda result: len(result[1]))
-    vlm_text = _vlm_transcribe(image_path)
-    vlm, vlm_found = _parse_label_text(vlm_text or '')
-    use_vlm = bool(vlm_text) and len(vlm_found) >= len(ocr_found)
-    result = vlm if use_vlm else ocr
-    result['engine'] = 'vlm' if use_vlm else 'tesseract'
-    result['alt_text'] = ocr['raw_text'] if use_vlm else vlm_text
-    if len(ocr_found) >= 3 and len(vlm_found) >= 3:
-        result['engine'] = 'both'
-        names = {'kcal100': '能量', 'protein100': '蛋白', 'fat100': '脂肪',
-                 'carb100': '碳水', 'fiber100': '膳食纤维', 'sodium100': '钠'}
-        differences = []
-        for key in _LABELS:
-            if key in ocr_found and key in vlm_found:
-                a, b = ocr[key], vlm[key]
-                if abs(a - b) > 0.1 * max(abs(a), abs(b)):
-                    differences.append(f'{names[key]} {a:g}/{b:g}')
-        if differences:
-            result['warnings'].append('两次读数不一致，请核对：' + '、'.join(differences))
-            result['confidence'] *= 0.85
+    text = _vlm_transcribe(image_path)
+    result = parse_label_text(text or '')
+    result['engine'] = 'vlm'
+    if not text:
+        result['warnings'] = ['没读到营养成分表，请手动填写']
     return result
