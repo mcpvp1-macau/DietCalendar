@@ -93,3 +93,15 @@ docker compose ps
 ```
 
 如果 `docker info` 报无法连接 daemon，先打开 Docker Desktop；如果识别仍超时，检查宿主 Ollama 是否监听 11434，以及 `.env` 中的模型名是否存在。
+
+## 7. 存储增长与清理
+
+按每天三餐估算，新上传照片的归档图长边最多 2048 像素、JPEG 质量 90，连同展示图和缩略图预计 `data/photos/` 增长约 1.3 GB/年；实际取决于图片内容，旧照片不会自动压缩。`data/dietcal.db` 预计每年仅增长数 MB。备份目录的 `photos/` 是照片的 rsync 镜像，也预计增长约 1.3 GB/年；数据库快照体积较小，保留最近 14 份，另保留最近 6 个自然月各月最新的一份（可能与前 14 份重合）。
+
+每周可手动运行以下命令，也可将其加入本机定时任务：
+
+```bash
+bash scripts/maintenance.sh
+```
+
+脚本打印清理前后的 Docker 空间和 `data/` 大小，清理超过 168 小时的未使用镜像和构建缓存；数据库大于 50 MiB 时执行 SQLite `VACUUM`。容器日志使用 `json-file` 驱动，每个日志文件最多 10 MB，保留 3 个；修改日志配置后需执行 `docker compose up -d --force-recreate` 才会生效。脚本遇到错误会打印提示并继续执行。

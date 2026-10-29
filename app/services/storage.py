@@ -3,7 +3,11 @@
 import os
 import uuid
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.services import images
 
@@ -36,7 +40,7 @@ def _detect_extension(data: bytes) -> str:
 
 
 def save_upload(data: bytes, when: datetime) -> tuple[str, str]:
-    """保存原始上传并生成展示图和缩略图，返回图片键和缩略图键。"""
+    """保存压缩归档图并生成展示图和缩略图，返回图片键和缩略图键。"""
     if len(data) > MAX_UPLOAD_BYTES:
         raise StorageError("图片不能大于 20 MB")
     extension = _detect_extension(data)
@@ -45,11 +49,21 @@ def save_upload(data: bytes, when: datetime) -> tuple[str, str]:
     directory = DATA_DIR / "photos" / day
     directory.mkdir(parents=True, exist_ok=True)
 
-    original = directory / f"{stem}_orig{extension}"
     display = directory / f"{stem}.jpg"
     thumb = directory / f"{stem}_t.jpg"
-    original.write_bytes(data)
-    images.to_jpeg(original, display, max_side=1024)
+    try:
+        with Image.open(BytesIO(data)) as source:
+            image = ImageOps.exif_transpose(source).convert("RGB")
+            image.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError):
+        (directory / f"{stem}_orig{extension}").write_bytes(data)
+    else:
+        image.save(directory / f"{stem}_orig.jpg", format="JPEG", quality=90, optimize=True)
+    # 展示图仍从原始上传生成，避免二次 JPEG 编码。
+    with TemporaryDirectory() as temporary:
+        source_path = Path(temporary) / f"upload{extension}"
+        source_path.write_bytes(data)
+        images.to_jpeg(source_path, display, max_side=1024)
     images.thumbnail(display, thumb, max_side=400)
     return f"{day}/{stem}.jpg", f"{day}/{stem}_t.jpg"
 
