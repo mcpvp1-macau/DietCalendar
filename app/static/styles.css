@@ -28,3 +28,6 @@ html,body{min-height:100dvh;overflow-x:hidden}body{font-size:var(--text-15);line
 
 .method-placeholder{width:65px;flex:0 1 65px;text-align:center}
 @media(max-width:360px){.method-placeholder{width:54px;flex-basis:54px}}
+
+#view.meal-transition{animation:meal-transition 120ms ease both}#view.meal-transition > *{animation:none}@keyframes meal-transition{from{opacity:.96}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){#view.meal-transition{animation:none}}

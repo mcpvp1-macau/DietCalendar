@@ -6,7 +6,7 @@ const overlay = document.querySelector('#overlay');
 const notice = document.querySelector('#notice');
 const slots = {breakfast:'早餐', lunch:'午餐', dinner:'晚餐', snack:'加餐'};
 const methods = ['蒸','煮','炒','煎','炸','烤','生','其他'];
-const state = {page:'calendar', month:monthKey(new Date()), date:dateKey(new Date()), days:[], targets:{kcal:2100,protein_g:130}, period:7, meal:null, items:[], poll:null, pollCount:0, searchTimer:null, searchSeq:0, replace:null, pantryItems:[], pantrySelected:[], pantrySeq:0, pantryTimer:null};
+const state = {page:'calendar', month:monthKey(new Date()), date:dateKey(new Date()), days:[], targets:{kcal:2100,protein_g:130}, period:7, meal:null, items:[], poll:null, pollCount:0, lastMealSig:null, mealId:null, pendingSince:null, searchTimer:null, searchSeq:0, replace:null, pantryItems:[], pantrySelected:[], pantrySeq:0, pantryTimer:null};
 let noticeTimer;
 let activePicker = null;
 let methodTimer = null;
@@ -68,7 +68,7 @@ async function api(url, options={}) {
 }
 function run(fn) { Promise.resolve().then(fn).catch(error=>{ if (error.message==='请重新登录') return; showNotice(error.network ? '网络不可用，请检查 Tailscale 连接' : error.message || '操作失败，请稍后再试',()=>run(fn)); }); }
 function json(method, body) { return {method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}; }
-function setPage(page) { clearTimeout(methodTimer); cleanupPantry(); clearTimeout(state.poll); state.page=page; overlay.hidden=true; renderNav(); }
+function setPage(page) { view.classList.remove('meal-transition'); clearTimeout(methodTimer); cleanupPantry(); clearTimeout(state.poll); state.page=page; overlay.hidden=true; renderNav(); }
 function icon(name) { return `<svg class="nav-icon" aria-hidden="true"><use href="#icon-${name}"></use></svg>`; }
 function renderNav() { nav.hidden=state.page==='meal'; nav.innerHTML=`<button data-nav="calendar" class="${state.page==='calendar'||state.page==='day'?'active':''}">${icon('calendar')}<span>日历</span></button><button data-nav="stats" class="${state.page==='stats'?'active':''}">${icon('stats')}<span>统计</span></button><button class="add fab" data-action="add-meal" aria-label="添加一餐">${icon('plus')}</button><button data-nav="pantry" class="${state.page==='pantry'?'active':''}">${icon('pantry')}<span>储藏库</span></button><button data-nav="settings" class="${state.page==='settings'?'active':''}">${icon('settings')}<span>设置</span></button>`; }
 
@@ -95,11 +95,28 @@ async function dayPage() {
   const hint=view.querySelector('#drop-hint'); if(hint) hint.hidden=window.innerWidth<=640;
 }
 function normalizeItem(i) { const grams=Number(i.grams)||0; return {...i,is_oil:!!i.is_oil,grams,baseGrams:grams,baseKcal:Number(i.kcal)||0,baseProtein:Number(i.protein)||0,baseFat:Number(i.fat)||0,baseCarb:Number(i.carb)||0}; }
-async function openMeal(id) { setPage('meal'); loading(); state.pollCount=0; await loadMeal(id); }
+async function openMeal(id) { setPage('meal'); loading(); state.pollCount=0; state.lastMealSig=null; state.meal=null; state.mealId=String(id); state.pendingSince=null; await loadMeal(id); }
 async function loadMeal(id) {
-  const meal=await api(`/api/meals/${encodeURIComponent(id)}`); if(state.page!=='meal')return;
-  state.meal=meal; state.items=(meal.items||[]).map(normalizeItem); renderMeal();
-  if(meal.status==='pending') { if(state.pollCount<60) { state.pollCount++; state.poll=setTimeout(()=>run(()=>loadMeal(id)),1500); } else { showNotice('识别等待超时，请稍后重试',()=>run(()=>openMeal(id))); } }
+  const meal=await api(`/api/meals/${encodeURIComponent(id)}`); if(state.page!=='meal'||state.mealId!==String(id))return;
+  const sig=JSON.stringify([meal.status,(meal.items||[]).length,meal.est_kcal,meal.est_protein,meal.photo_url,meal.oil_mode]);
+  const previousStatus=state.meal?.status, same=sig===state.lastMealSig;
+  if(meal.status==='pending') {
+    if(state.pendingSince===null)state.pendingSince=Date.now();
+    if(state.pollCount<60) { state.pollCount++; state.poll=setTimeout(()=>run(()=>loadMeal(id)),1500); }
+    else { showNotice('识别等待超时，请稍后重试',()=>run(()=>openMeal(id))); }
+    const elapsed=view.querySelector('#recognition-elapsed');
+    if(elapsed)elapsed.firstChild.data=` ${Math.floor((Date.now()-state.pendingSince)/1000)} 秒`;
+    if(same)return;
+    state.lastMealSig=sig; state.meal=meal; state.items=(meal.items||[]).map(normalizeItem);
+    if(elapsed)return;
+  } else {
+    state.pendingSince=null;
+    if(same)return;
+    state.lastMealSig=sig; state.meal=meal; state.items=(meal.items||[]).map(normalizeItem);
+  }
+  if(meal.status==='pending')view.classList.remove('meal-transition');
+  renderMeal();
+  if(previousStatus==='pending' && (meal.status==='ready'||meal.status==='failed'))view.classList.add('meal-transition');
 }
 function itemValues(i) { const scale=i.manual ? 1 : i.baseGrams ? (Number(i.grams)||0)/i.baseGrams : 0; return {kcal:i.baseKcal*scale, protein:i.baseProtein*scale, fat:i.baseFat*scale, carb:i.baseCarb*scale}; }
 function itemBadges(i) { if(i.rough && !i.manual) return ' <span class="rough-badge">粗估</span>'; if(i.manual || (i.is_oil && state.meal?.oil_mode==='manual')) return ' <span class="oil-badge">手动</span>'; if(!i.is_oil && i.matched===true && Number(i.confidence)<0.7) return ' <span class="oil-badge">低置信</span>'; return ''; }
@@ -107,7 +124,7 @@ function totals() { return state.items.reduce((sum,i)=>{const v=itemValues(i);su
 function renderMeal() {
   const m=state.meal, pending=m.status==='pending', failed=m.status==='failed', unmatched=state.items.filter(i=>i.matched===false && !i.manual && !i.is_oil).length, sum=totals();
   let content;
-  if(pending) content='<div class="status-state"><div class="status-icon">◌</div><strong>本地识别中…（首次约 1 分钟）</strong><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>';
+  if(pending) content='<div class="status-state"><div class="status-icon">◌</div><strong>本地识别中…<span id="recognition-elapsed"> 0 秒</span></strong><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>';
   else if(failed) content='<div class="status-state error-state"><div class="status-icon">!</div><strong>识别失败，照片已保留</strong><p class="sub">可以尝试重新识别这张照片</p><button class="secondary" data-action="retry-recognition">重试识别</button></div>';
   else content=`${unmatched?`<div class="warning">${unmatched} 项没匹配到食物库，已按类别粗估，点名称可替换成准确食物</div>`:''}<div class="row between"><h2>食物明细</h2>${m.oil_mode!=='auto'?'<button class="text-button" data-action="oil-auto">恢复自动</button>':''}</div><p class="method-note">加工方式只调整估算的烹调油：炒/煎按克数 8% 加油（最多 20 g），炸 15%（最多 30 g），蒸煮烤生不加。粗估条目另按做法系数调整：蒸煮 1.0、炒 1.15、煎 1.3、炸 1.7、烤 1.15（油炸、甜点、饮品、汤粥类不再乘）。</p><div id="items">${state.items.map((i,index)=>{const v=itemValues(i);return `<div class="item"><div class="item-main"><span class="${i.matched===false && !i.manual && !i.is_oil?'unmatched':'muted'}">${i.matched===false && !i.manual && !i.is_oil?'●':''}</span><button class="item-name" ${i.is_oil?'disabled':`data-replace="${index}"`}>${esc(i.name_norm || i.name_raw || '选择食物')}</button><input aria-label="克数" type="number" min="0" step="10" value="${esc(i.grams)}" data-grams="${index}"><span class="small muted">g</span>${hidesMethod(i)?'<span class="method-placeholder small muted">—</span>':`<select aria-label="烹饪方法" data-method="${index}">${methods.map(method=>`<option ${i.method===method?'selected':''}>${method}</option>`).join('')}</select>`}<button class="icon-button" data-edit="${index}" aria-label="编辑营养数据">✎</button><button class="remove" data-remove="${index}" aria-label="删除食物">×</button></div><div class="item-meta">${kcal(v.kcal)} kcal · 蛋白 ${protein(v.protein)} g${itemBadges(i)}</div></div>`;}).join('')}</div><button class="text-button section" data-action="add-food">＋ 添加食物</button>`;
   const low=m.est_kcal_low, high=m.est_kcal_high;
