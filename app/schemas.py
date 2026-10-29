@@ -1,6 +1,7 @@
 """接口数据模型。"""
 
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -49,6 +50,7 @@ class MealOut(BaseModel):
     photo_key: str | None = None
     thumb_key: str | None = None
     note: str = ""
+    oil_mode: Literal["auto", "manual", "off"] = "auto"
     est_kcal: float | None = None
     est_kcal_low: float | None = None
     est_kcal_high: float | None = None
@@ -64,6 +66,7 @@ class MealPatch(BaseModel):
     slot: str | None = None
     note: str | None = None
     items: list[ItemIn] | None = None
+    oil_mode: Literal["auto", "manual", "off"] | None = None
 
 
 class CalendarDay(BaseModel):

@@ -23,7 +23,7 @@ def test_init_and_seed(tmp_path, monkeypatch):
     try:
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"foods", "meals", "items", "aliases", "targets", "settings", "pantry"} <= tables
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
         assert "last_sample_at" in {row[1] for row in conn.execute("PRAGMA table_info(daily_expenditure)")}
         meal_columns = {
             row[1] for row in conn.execute("PRAGMA table_info(meals)")
@@ -88,7 +88,7 @@ def test_v6_database_migrates_expenditure_timestamp_without_data_loss(tmp_path, 
         row = conn.execute("SELECT total_kcal, note, last_sample_at FROM daily_expenditure WHERE date='2026-10-28'").fetchone()
         assert "last_sample_at" in columns
         assert (row["total_kcal"], row["note"], row["last_sample_at"]) == (2358, "保留", None)
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
     finally:
         conn.close()
 

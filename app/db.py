@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS meals (
  status TEXT DEFAULT 'pending' CHECK(status IN ('pending','ready','failed','confirmed')),
  est_kcal REAL, est_kcal_low REAL, est_kcal_high REAL, est_protein REAL,
  vlm_raw TEXT, deleted_at TEXT DEFAULT NULL,
+ oil_mode TEXT NOT NULL DEFAULT 'auto' CHECK(oil_mode IN ('auto','manual','off')),
  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 CREATE TABLE IF NOT EXISTS items (
@@ -124,6 +125,8 @@ def init_db() -> None:
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(meals)")}
             if "deleted_at" not in columns:
                 conn.execute("ALTER TABLE meals ADD COLUMN deleted_at TEXT DEFAULT NULL")
+            if "oil_mode" not in columns:
+                conn.execute("ALTER TABLE meals ADD COLUMN oil_mode TEXT NOT NULL DEFAULT 'auto' CHECK(oil_mode IN ('auto','manual','off'))")
             item_columns = {row["name"] for row in conn.execute("PRAGMA table_info(items)")}
             if "manual" not in item_columns:
                 conn.execute("ALTER TABLE items ADD COLUMN manual INTEGER DEFAULT 0")
@@ -135,7 +138,7 @@ def init_db() -> None:
             expenditure_columns = {row["name"] for row in conn.execute("PRAGMA table_info(daily_expenditure)")}
             if "last_sample_at" not in expenditure_columns:
                 conn.execute("ALTER TABLE daily_expenditure ADD COLUMN last_sample_at TEXT DEFAULT NULL")
-            conn.execute("PRAGMA user_version=7")
+            conn.execute("PRAGMA user_version=8")
             if conn.execute("SELECT COUNT(*) FROM foods").fetchone()[0] == 0:
                 load_seed_foods(conn)
     finally:

@@ -84,6 +84,7 @@ def _meal_dict(row: Any, item_rows: list[Any]) -> dict[str, Any]:
         "photo_url": "/api/media/" + str(row["photo_key"]).lstrip("/") if row["photo_key"] else None,
         "thumb_url": "/api/media/" + str(row["thumb_key"]).lstrip("/") if row["thumb_key"] else None,
         "note": row["note"] or "",
+        "oil_mode": row["oil_mode"],
         "est_kcal": row["est_kcal"],
         "est_kcal_low": row["est_kcal_low"],
         "est_kcal_high": row["est_kcal_high"],
@@ -334,10 +335,28 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
         when = payload.eaten_at or datetime.fromisoformat(row["eaten_at"])
         selected_slot = _slot_for(when, payload.slot) if payload.slot is not None else row["slot"]
         note = payload.note if "note" in values and payload.note is not None else ("" if "note" in values else row["note"])
+        oil_mode = payload.oil_mode if payload.oil_mode is not None else row["oil_mode"]
+        if "oil_mode" in values and payload.oil_mode is None:
+            raise HTTPException(422, "油模式不能为空")
+        if payload.oil_mode == "manual" and (payload.items is None or sum(item.is_oil for item in payload.items) != 1):
+            raise HTTPException(422, "manual 模式必须包含一条油条目")
         replacement = []
-        if payload.items is not None:
-            for item in payload.items:
-                raw = item.model_dump()
+        if payload.items is not None or row["status"] in ("ready", "confirmed"):
+            sources = (payload.items if payload.items is not None else
+                       [dict(item) for item in conn.execute("SELECT * FROM items WHERE meal_id=? ORDER BY id", (meal_id,))])
+            for item in sources:
+                raw = item if isinstance(item, dict) else item.model_dump()
+                if raw.get("is_oil"):
+                    if oil_mode == "manual":
+                        replacement.append({**raw, "name_raw": raw.get("name_raw") or raw.get("name") or "烹调油",
+                                            "name_norm": raw.get("name_norm") or raw.get("name_raw") or raw.get("name") or "烹调油",
+                                            "method": raw.get("method") or "",
+                                            **{key: _number(raw.get(key)) for key in ("grams", "kcal", "protein", "fat", "carb", "confidence")},
+                                            "manual": bool(raw.get("manual")), "rough": bool(raw.get("rough"))})
+                    continue
+                if payload.items is None:
+                    replacement.append(raw)
+                    continue
                 food_id = raw.get("food_id")
                 food = conn.execute("SELECT * FROM foods WHERE id=?", (food_id,)).fetchone() if food_id else None
                 grams = _number(raw.get("grams"))
@@ -363,23 +382,13 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                     protein = _number(raw.get("protein"))
                     fat = _number(raw.get("fat"))
                     carb = _number(raw.get("carb"))
-                replacement.append(
-                    (
-                        food_id,
-                        name_raw,
-                        name_norm,
-                        grams,
-                        str(raw.get("method") or ""),
-                        kcal,
-                        protein,
-                        fat,
-                        carb,
-                        _number(raw.get("confidence")),
-                        int(bool(raw.get("is_oil", False))),
-                        int(bool(raw.get("manual", False))),
-                        int(bool(raw.get("rough", False)) and not raw.get("manual") and food is None),
-                    )
-                )
+                replacement.append({"food_id": food_id, "name_raw": name_raw, "name_norm": name_norm,
+                                    "grams": grams, "method": str(raw.get("method") or ""),
+                                    "kcal": kcal, "protein": protein, "fat": fat, "carb": carb,
+                                    "confidence": _number(raw.get("confidence")), "is_oil": False,
+                                    "manual": bool(raw.get("manual")),
+                                    "rough": bool(raw.get("rough") and not raw.get("manual") and food is None)})
+            replacement = nutrition.derive_oil(conn, replacement, oil_mode)
             with conn:
                 conn.execute("DELETE FROM items WHERE meal_id=?", (meal_id,))
                 conn.executemany(
@@ -387,7 +396,7 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                     (meal_id, food_id, name_raw, name_norm, grams, method, kcal, protein,
                      fat, carb, confidence, is_oil, manual, rough, user_edited)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
-                    [(meal_id, *item) for item in replacement],
+                    [(meal_id, *(item.get(key) for key in ("food_id", "name_raw", "name_norm", "grams", "method", "kcal", "protein", "fat", "carb", "confidence", "is_oil", "manual", "rough"))) for item in replacement],
                 )
         item_rows = conn.execute("SELECT * FROM items WHERE meal_id=? ORDER BY id", (meal_id,)).fetchall()
         total_kcal = sum(_number(item["kcal"]) for item in item_rows)
@@ -396,9 +405,9 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
         with conn:
             conn.execute(
                 """UPDATE meals SET eaten_at=?, slot=?, note=?, est_kcal=?, est_kcal_low=?,
-                   est_kcal_high=?, est_protein=?, status='confirmed' WHERE id=?""",
+                   est_kcal_high=?, est_protein=?, oil_mode=?, status='confirmed' WHERE id=?""",
                 (when.isoformat(), selected_slot, note, total_kcal, total_kcal * (0.7 if has_rough else 0.85),
-                 total_kcal * (1.35 if has_rough else 1.15), total_protein, meal_id),
+                 total_kcal * (1.35 if has_rough else 1.15), total_protein, oil_mode, meal_id),
             )
         row = conn.execute("SELECT * FROM meals WHERE id=?", (meal_id,)).fetchone()
         item_rows = conn.execute("SELECT * FROM items WHERE meal_id=? ORDER BY id", (meal_id,)).fetchall()

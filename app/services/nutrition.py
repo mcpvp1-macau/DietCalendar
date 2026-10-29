@@ -110,9 +110,35 @@ def round5(x: float) -> float:
     return float((Decimal(str(x)) / Decimal(5)).quantize(Decimal("1"), rounding=ROUND_HALF_UP) * 5)
 
 
+def derive_oil(conn, items: list[dict], oil_mode: str = "auto") -> list[dict]:
+    """Apply the selected cooking-oil policy to the supplied items."""
+    if oil_mode == "manual":
+        return list(items)
+    result = [item for item in items if not item.get("is_oil")]
+    if oil_mode == "off":
+        return result
+    if oil_mode != "auto":
+        raise ValueError("无效的油模式")
+    if any(item.get("rough") and item.get("method") in ("炒", "煎", "炸") for item in result):
+        return result
+    stir = sum(float(item.get("grams") or 0) for item in result if item.get("method") in ("炒", "煎"))
+    fried = sum(float(item.get("grams") or 0) for item in result if item.get("method") == "炸")
+    grams = min(stir * 0.08, 20.0) + min(fried * 0.15, 30.0)
+    if grams > 0:
+        oil = conn.execute("SELECT * FROM foods WHERE name = ?", ("花生油",)).fetchone()
+        if oil is None:
+            raise ValueError("食物库中缺少花生油")
+        result.append({"food_id": oil["id"], "name_raw": "烹调油(假设)", "name_norm": "花生油",
+                       "grams": grams, "method": "其他", "kcal": round5(grams * oil["kcal100"] / 100),
+                       "protein": round(grams * oil["protein100"] / 100, 1),
+                       "fat": round(grams * oil["fat100"] / 100, 1),
+                       "carb": round(grams * oil["carb100"] / 100, 1),
+                       "is_oil": True, "confidence": 1.0, "manual": False, "rough": False, "matched": True})
+    return result
+
+
 def compute_items(conn, vlm_items: list[dict]) -> dict:
     items = []
-    stir_grams = fried_grams = 0.0
     for source in vlm_items:
         raw = source["name"]
         grams = float(source["grams"])
@@ -131,23 +157,9 @@ def compute_items(conn, vlm_items: list[dict]) -> dict:
                       "is_oil": False, "confidence": confidence * match_confidence if matched else 0.3,
                       "matched": matched, "rough": not matched, "state": state,
                       **({"category": estimated["category"]} if estimated else {})})
-        if method in ("炒", "煎"):
-            stir_grams += grams
-        elif method == "炸":
-            fried_grams += grams
     kcal_food = sum(item["kcal"] for item in items)
     uncertain = any(item["confidence"] < 0.5 or not item["matched"] for item in items)
-    oil_grams = min(stir_grams * 0.08, 20.0) + min(fried_grams * 0.15, 30.0)
-    if oil_grams and not any(item["rough"] and item["method"] in ("炒", "煎", "炸") for item in items):
-        oil = conn.execute("SELECT * FROM foods WHERE name = ?", ("花生油",)).fetchone()
-        if oil is None:
-            raise ValueError("食物库中缺少花生油")
-        items.append({"food_id": oil["id"], "name_raw": "烹调油(假设)", "name_norm": oil["name"],
-                      "grams": oil_grams, "method": "其他", "kcal": round5(oil_grams * oil["kcal100"] / 100),
-                      "protein": round(oil_grams * oil["protein100"] / 100, 1),
-                      "fat": round(oil_grams * oil["fat100"] / 100, 1),
-                      "carb": round(oil_grams * oil["carb100"] / 100, 1),
-                      "is_oil": True, "confidence": 1.0, "matched": True})
+    items = derive_oil(conn, items, "auto")
     total = sum(item["kcal"] for item in items)
     has_rough = any(item.get("rough", False) for item in items)
     return {"items": items, "kcal_food": kcal_food, "kcal_total": total,

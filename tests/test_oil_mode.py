@@ -1,0 +1,66 @@
+import sqlite3
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import db
+from app.config import settings
+from app.main import app
+
+
+@pytest.fixture
+def meal_client(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, 'DB_PATH', tmp_path / 'test.db')
+    monkeypatch.setattr(settings, 'app_secret', 'test-secret')
+    monkeypatch.setattr(settings, 'passcode', '2580')
+    with TestClient(app) as client:
+        client.post('/login', data={'passcode': '2580'})
+        conn = db.connect()
+        with conn:
+            meal_id = conn.execute("INSERT INTO meals (eaten_at, slot, status) VALUES ('2026-01-01T12:00:00', 'lunch', 'ready')").lastrowid
+        conn.close()
+        yield client, f'/api/meals/{meal_id}'
+
+
+def test_modes_and_validation(meal_client):
+    client, url = meal_client
+    food = {'name_raw': '鸡胸', 'grams': 200, 'method': '炒', 'manual': True, 'kcal': 300, 'protein': 40}
+    meal = client.patch(url, json={'items': [food]}).json()
+    assert meal['oil_mode'] == 'auto'
+    assert next(i for i in meal['items'] if i['is_oil'])['grams'] == 16
+    oil = next(i for i in meal['items'] if i['is_oil'])
+    oil.update(grams=5, kcal=45, protein=0, fat=5, carb=0, manual=True)
+    meal = client.patch(url, json={'items': [food, oil], 'oil_mode': 'manual'}).json()
+    assert meal['est_kcal'] == 345
+    meal['items'][0]['method'] = '蒸'
+    meal = client.patch(url, json={'items': meal['items']}).json()
+    assert meal['oil_mode'] == 'manual' and meal['est_kcal'] == 345
+    assert next(i for i in meal['items'] if i['is_oil'])['grams'] == 5
+    meal = client.patch(url, json={'oil_mode': 'off'}).json()
+    assert not any(i['is_oil'] for i in meal['items'])
+    meal['items'][0]['method'] = '炸'
+    meal = client.patch(url, json={'items': meal['items']}).json()
+    assert meal['oil_mode'] == 'off' and not any(i['is_oil'] for i in meal['items'])
+    meal = client.patch(url, json={'oil_mode': 'auto'}).json()
+    assert next(i for i in meal['items'] if i['is_oil'])['grams'] == 30
+    assert client.get(url).json()['oil_mode'] == 'auto'
+    response = client.patch(url, json={'oil_mode': 'manual', 'items': [food]})
+    assert response.status_code == 422 and response.json()['detail'] == 'manual 模式必须包含一条油条目'
+
+
+def test_v7_migration(tmp_path, monkeypatch):
+    path = tmp_path / 'old.db'
+    conn = sqlite3.connect(path)
+    old_schema = db.SCHEMA.replace(" oil_mode TEXT NOT NULL DEFAULT 'auto' CHECK(oil_mode IN ('auto','manual','off')),\n", '')
+    conn.executescript(old_schema)
+    conn.execute("INSERT INTO meals (eaten_at, note) VALUES ('2026-01-01', '保留')")
+    conn.execute('PRAGMA user_version=7')
+    conn.commit()
+    conn.close()
+    monkeypatch.setattr(db, 'DB_PATH', path)
+    db.init_db()
+    conn = db.connect()
+    assert conn.execute('PRAGMA user_version').fetchone()[0] == 8
+    row = conn.execute('SELECT note, oil_mode FROM meals').fetchone()
+    assert tuple(row) == ('保留', 'auto')
+    conn.close()
