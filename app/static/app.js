@@ -4,13 +4,29 @@ const view = document.querySelector('#view');
 const nav = document.querySelector('#nav');
 const overlay = document.querySelector('#overlay');
 const notice = document.querySelector('#notice');
-const photoInput = document.querySelector('#photo-input');
-const labelInput = document.querySelector('#label-input');
-const mealPhotoInput = document.querySelector('#meal-photo-input');
 const slots = {breakfast:'早餐', lunch:'午餐', dinner:'晚餐', snack:'加餐'};
 const methods = ['蒸','煮','炒','煎','炸','烤','生','其他'];
 const state = {page:'calendar', month:monthKey(new Date()), date:dateKey(new Date()), days:[], targets:{kcal:2100,protein_g:130}, period:7, meal:null, items:[], poll:null, pollCount:0, searchTimer:null, searchSeq:0, replace:null, pantryItems:[], pantrySelected:[], pantrySeq:0, pantryTimer:null};
 let noticeTimer;
+
+function pickImage(onPick, id) {
+  const input=document.createElement('input');
+  input.type='file'; input.accept='image/*'; input.id=id || 'file-input';
+  Object.assign(input.style,{position:'fixed',left:'-9999px',top:'0',width:'1px',height:'1px',opacity:'0'});
+  input.setAttribute('aria-hidden','true');
+  const cleanup=()=>{input.remove(); document.removeEventListener('visibilitychange',onVisible);};
+  const onVisible=()=>{if(!document.hidden)setTimeout(()=>{if(input.isConnected && (!input.files || !input.files.length))cleanup(); document.removeEventListener('visibilitychange',onVisible);},1000);};
+  input.addEventListener('change',()=>{const file=input.files && input.files[0]; cleanup(); if(file)onPick(file);});
+  input.addEventListener('cancel',cleanup);
+  document.addEventListener('visibilitychange',onVisible);
+  document.body.appendChild(input);
+  input.click();
+  return input;
+}
+// 防止 WebKit 自动聚焦临时隐藏的文件选择控件。
+document.addEventListener('focusin',event=>{if(event.target.matches('input[type=file]'))event.target.blur();});
+function handlePhoto(file) { uploadFile(file); }
+function openCropSheet(file) { openLabelCrop(file,overlay.querySelector('#pantry-form')); }
 
 function dateKey(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
 function monthKey(d) { return dateKey(d).slice(0,7); }
@@ -176,7 +192,7 @@ async function openLabelCrop(file, form) {
       if(busy)return; if(event.target===layer){layer.cleanup();return;}
       const action=event.target.closest('[data-crop]')?.dataset.crop;
       if(action==='cancel'){layer.cleanup();return;}
-      if(action==='retake'){labelInput.value='';labelInput.click();}
+      if(action==='retake'){pickImage(openCropSheet,'label-input');}
       if(action==='all'){rect={x:0,y:0,w:1,h:1};renderBox();}
       if(action==='reset'){turns=0;rect={x:.1,y:.1,w:.8,h:.8};drawImage();renderBox();}
       if(action==='rotate'){rect={x:1-rect.y-rect.h,y:rect.x,w:rect.h,h:rect.w};turns=(turns+1)%4;drawImage();renderBox();}
@@ -228,12 +244,12 @@ document.addEventListener('click', event=>{
   if(button.dataset.pantryConfirm!==undefined) { const item=state.pantryItems[Number(button.dataset.pantryConfirm)]; run(async()=>{await api(`/api/pantry/${encodeURIComponent(item.id)}`,{method:'DELETE'}); await searchPantry(view.querySelector('#pantry-search').value.trim(),++state.pantrySeq,false); showNotice('已删除');}); return; }
   const action=button.dataset.action;
   if(action==='add-meal') sheet('<div class="sheet-head"><h2>添加一餐</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><button class="action-row" data-action="photo">拍照识别</button><button class="action-row" data-action="pantry-picker">从储藏库添加</button>');
-  else if(action==='photo') { overlay.hidden=true; photoInput.value=''; photoInput.click(); }
+  else if(action==='photo') { overlay.hidden=true; pickImage(handlePhoto); }
   else if(action==='pantry') run(pantryPage);
   else if(action==='pantry-new') pantryForm();
   else if(action==='pantry-picker') pantryPicker();
-  else if(action==='label-photo') { labelInput.value=''; labelInput.click(); }
-  else if(action==='meal-photo') { mealPhotoInput.value=''; mealPhotoInput.click(); }
+  else if(action==='label-photo') { pickImage(openCropSheet,'label-input'); }
+  else if(action==='meal-photo') { pickImage(file=>uploadMealPhoto(file,state.meal?.id),'meal-photo-input'); }
   else if(action==='pantry-submit') run(async()=>{button.disabled=true; try {const now=new Date(), eaten_at=`${dateKey(now)}T${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`; const meal=await api('/api/meals/quick',json('POST',{eaten_at,items:state.pantrySelected.map(i=>({pantry_id:i.id,grams:Number(i.grams)}))})); await openMeal(meal.id);} finally {if(button.isConnected)button.disabled=false;}});
   else if(action==='today') { state.month=monthKey(new Date()); run(calendar); }
   else if(action==='back-day') backToDay();
@@ -263,9 +279,6 @@ document.addEventListener('submit',event=>{
   if(form.id==='food-form') run(async()=>{const f=new FormData(form), body={name:String(f.get('name')).trim(),category:String(f.get('category')).trim()}; ['kcal100','protein100','fat100','carb100'].forEach(k=>body[k]=Number(f.get(k))); if(!body.name||!body.category){showNotice('请填写名称和分类');return;} const created=await api('/api/foods',json('POST',body)); let food=created?.id!=null?{...body,...created}:null; if(!food){const found=await api(`/api/foods/search?q=${encodeURIComponent(body.name)}&limit=20`); food=(found.items||[]).find(i=>i.name===body.name);} if(!food){showNotice('食物已创建，请搜索后加入');foodSheet(state.replace);return;} await chooseFood(food);});
 });
 function uploadFile(file) { if(!file)return; const date=state.page==='day'?state.date:dateKey(new Date()), now=new Date(), time=`${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`; const form=new FormData(); form.append('photo',file); form.append('eaten_at',`${date}T${time}`); run(async()=>{showNotice('正在上传照片…'); const result=await api('/api/meals',{method:'POST',body:form}); state.date=date; await openMeal(result.id);}); }
-labelInput.addEventListener('change',()=>{const file=labelInput.files[0], form=overlay.querySelector('#pantry-form'); openLabelCrop(file,form); labelInput.value='';});
-mealPhotoInput.addEventListener('change',()=>{const file=mealPhotoInput.files[0], id=state.meal?.id; uploadMealPhoto(file,id); mealPhotoInput.value='';});
-photoInput.addEventListener('change',()=>{ const file=photoInput.files[0]; uploadFile(file); photoInput.value=''; });
 view.addEventListener('dragover',event=>{if(state.page==='day' && window.innerWidth>640 && event.target.closest('.empty-state')){event.preventDefault();}});
 view.addEventListener('drop',event=>{if(state.page==='day' && window.innerWidth>640 && event.target.closest('.empty-state')){event.preventDefault();uploadFile(event.dataTransfer.files[0]);}});
 let touchStartX=0, touchStartY=0, touchItem=null;
