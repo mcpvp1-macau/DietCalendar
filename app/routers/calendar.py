@@ -136,8 +136,8 @@ async def get_calendar(month: str | None = None) -> dict[str, object]:
         logged_days = len(grouped)
         for row in conn.execute("SELECT date,total_kcal FROM daily_expenditure WHERE date >= ? AND date < ?", (first_day, next_month)):
             day = row["date"]
-            summary = grouped.setdefault(day, {"date": day, "kcal": 0.0, "protein": 0.0, "count": 0, "thumb_url": None, "meal_ids": []})
-            summary["expenditure"] = float(row["total_kcal"])
+            if day in grouped:
+                grouped[day]["expenditure"] = float(row["total_kcal"])
         for summary in grouped.values():
             summary.setdefault("expenditure", None)
             summary["delta"] = float(summary["kcal"]) - summary["expenditure"] if summary["expenditure"] is not None else None

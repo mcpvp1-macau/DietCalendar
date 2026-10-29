@@ -110,5 +110,47 @@ def test_calendar_stats_export_and_food_search(tmp_path, monkeypatch):
         ).status_code == 409
 
 
+def test_calendar_expenditure_only_days_are_excluded(tmp_path, monkeypatch):
+    """日历只展示有未删除餐食的日期，消耗仅附加到已有日期。"""
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "dietcal.db")
+    monkeypatch.setattr(settings, "app_secret", "test-app-secret")
+    monkeypatch.setattr(settings, "passcode", "2580")
+
+    with TestClient(app) as client:
+        login = client.post("/login", data={"passcode": "2580"}, follow_redirects=False)
+        assert login.status_code == 303
+
+        conn = db.connect()
+        try:
+            with conn:
+                conn.executemany(
+                    """INSERT INTO meals (eaten_at, slot, status, est_kcal, est_protein)
+                       VALUES (?, ?, 'confirmed', ?, ?)""",
+                    [
+                        ("2026-10-01T08:00:00", "breakfast", 1000, 50),
+                        ("2026-10-03T12:00:00", "lunch", 1500, 60),
+                    ],
+                )
+                conn.executemany(
+                    """INSERT INTO daily_expenditure
+                       (date, total_kcal, source) VALUES (?, ?, 'apple')""",
+                    [
+                        ("2026-10-02", 2200),
+                        ("2026-10-03", 2300),
+                    ],
+                )
+        finally:
+            conn.close()
+
+        body = client.get("/api/calendar?month=2026-10").json()
+
+    assert [day["date"] for day in body["days"]] == ["2026-10-01", "2026-10-03"]
+    assert body["days"][0]["expenditure"] is None
+    assert body["days"][0]["delta"] is None
+    assert body["days"][1]["expenditure"] == pytest.approx(2300)
+    assert body["days"][1]["delta"] == pytest.approx(1500 - 2300)
+    assert body["logged_days"] == 2
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__]))
