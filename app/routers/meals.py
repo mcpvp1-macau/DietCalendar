@@ -62,6 +62,14 @@ def _number(value: Any, default: float = 0.0) -> float:
         return default
 
 
+def _meal_items(conn: Any, meal_id: int) -> list[Any]:
+    return conn.execute(
+        """SELECT items.*, COALESCE(foods.category, '') AS category
+           FROM items LEFT JOIN foods ON foods.id=items.food_id
+           WHERE items.meal_id=? ORDER BY items.id""", (meal_id,),
+    ).fetchall()
+
+
 def _meal_dict(row: Any, item_rows: list[Any]) -> dict[str, Any]:
     items = [dict(item) for item in item_rows]
     for item in items:
@@ -219,7 +227,7 @@ async def list_meals() -> list[MealResponse]:
     try:
         rows = conn.execute("SELECT * FROM meals WHERE deleted_at IS NULL ORDER BY eaten_at DESC").fetchall()
         return [
-            _meal_dict(row, conn.execute("SELECT * FROM items WHERE meal_id=? ORDER BY id", (row["id"],)).fetchall())
+            _meal_dict(row, _meal_items(conn, row["id"]))
             for row in rows
         ]
     finally:
@@ -265,7 +273,7 @@ async def quick_meal(payload: QuickMeal) -> MealResponse:
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)""",
                     (meal_id, food_id, name, name, item.grams, *nutrients, item.method, int(item.is_oil), int(record is None or item.pantry_id is not None)),
                 )
-            rows = conn.execute("SELECT * FROM items WHERE meal_id=? ORDER BY id", (meal_id,)).fetchall()
+            rows = _meal_items(conn, meal_id)
             total = sum(row["kcal"] for row in rows)
             protein = sum(row["protein"] for row in rows)
             conn.execute("UPDATE meals SET est_kcal=?, est_kcal_low=?, est_kcal_high=?, est_protein=? WHERE id=?",
@@ -287,7 +295,7 @@ async def meal_photo(meal_id: int, photo: UploadFile = File(...)) -> MealRespons
         with conn:
             conn.execute("UPDATE meals SET photo_key=?, thumb_key=? WHERE id=?", (photo_key, thumb_key, meal_id))
         row = _get_active_meal(conn, meal_id)
-        items = conn.execute("SELECT * FROM items WHERE meal_id=? ORDER BY id", (meal_id,)).fetchall()
+        items = _meal_items(conn, meal_id)
         return _meal_dict(row, items)
     finally:
         conn.close()
@@ -298,7 +306,7 @@ async def get_meal(meal_id: int) -> MealResponse:
     conn = db.connect()
     try:
         row = _get_active_meal(conn, meal_id)
-        item_rows = conn.execute("SELECT * FROM items WHERE meal_id=? ORDER BY id", (meal_id,)).fetchall()
+        item_rows = _meal_items(conn, meal_id)
         return _meal_dict(row, item_rows)
     finally:
         conn.close()
@@ -403,7 +411,7 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
                     [(meal_id, *(item.get(key) for key in ("food_id", "name_raw", "name_norm", "grams", "method", "kcal", "protein", "fat", "carb", "confidence", "is_oil", "manual", "rough"))) for item in replacement],
                 )
-        item_rows = conn.execute("SELECT * FROM items WHERE meal_id=? ORDER BY id", (meal_id,)).fetchall()
+        item_rows = _meal_items(conn, meal_id)
         total_kcal = sum(_number(item["kcal"]) for item in item_rows)
         total_protein = sum(_number(item["protein"]) for item in item_rows)
         has_rough = any(item["rough"] for item in item_rows)
@@ -415,7 +423,7 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                  total_kcal * (1.35 if has_rough else 1.15), total_protein, oil_mode, meal_id),
             )
         row = conn.execute("SELECT * FROM meals WHERE id=?", (meal_id,)).fetchone()
-        item_rows = conn.execute("SELECT * FROM items WHERE meal_id=? ORDER BY id", (meal_id,)).fetchall()
+        item_rows = _meal_items(conn, meal_id)
         return _meal_dict(row, item_rows)
     finally:
         conn.close()

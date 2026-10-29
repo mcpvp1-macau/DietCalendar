@@ -9,7 +9,7 @@ from app import db
 
 ALCOHOL = {"啤酒", "红葡萄酒", "白葡萄酒", "白酒"}
 CATEGORIES = {
-    "主食/谷物": 64, "蛋白类": 66, "蔬菜": 50, "水果": 35,
+    "主食/谷物": 65, "蛋白类": 69, "蔬菜": 50, "水果": 35,
     "乳制品/豆奶": 25, "中餐菜品": 187, "饮品/零食": 70, "油/调味": 19, "西式简餐": 10,
 }
 
@@ -34,8 +34,8 @@ def test_init_and_seed(tmp_path, monkeypatch):
         assert conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
         foods = conn.execute("SELECT * FROM foods").fetchall()
-        assert len(foods) == 526
-        assert len({food["name"] for food in foods}) == 526
+        assert len(foods) == 530
+        assert len({food["name"] for food in foods}) == 530
         assert Counter(food["category"] for food in foods) == CATEGORIES
         for food in foods:
             if food["name"] not in ALCOHOL:
@@ -52,11 +52,12 @@ def test_seed_csv_format():
         rows = list(csv.reader(file))
     header, rows = rows[0], rows[1:]
     assert header == ["name", "alias", "category", "kcal100", "protein100", "fat100", "carb100", "fiber100", "default_g", "source"]
-    assert len(rows) == 526
+    assert len(rows) == 530
     assert all(len(row) == 10 for row in rows)
     names = [row[0] for row in rows]
     assert all(name != "" for name in names)
     assert len(set(names)) == len(names)
+    assert all(names.count(name) == 1 for name in ("牛排", "牛肉", "魔芋面", "狭鳕鱼"))
     assert all(row[1] != "0" for row in rows)
     for row in rows:
         for index in (3, 4, 5, 6):

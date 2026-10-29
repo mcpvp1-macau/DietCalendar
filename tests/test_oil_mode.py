@@ -30,6 +30,9 @@ def test_modes_and_validation(meal_client):
     assert meal['oil_mode'] == 'auto'
     assert next(i for i in meal['items'] if i['is_oil'])['grams'] == 16
     oil = next(i for i in meal['items'] if i['is_oil'])
+    assert oil['category'] == '油/调味'
+    assert next(i for i in meal['items'] if not i['is_oil'])['category'] == ''
+    assert next(i for i in client.get(url).json()['items'] if i['is_oil'])['category'] == '油/调味'
     oil.update(grams=5, kcal=45, protein=0, fat=5, carb=0, manual=True)
     meal = client.patch(url, json={'items': [food, oil], 'oil_mode': 'manual'}).json()
     assert meal['est_kcal'] == 345
@@ -78,6 +81,8 @@ def test_manual_oil_and_quick_method(meal_client):
     assert quick.status_code == 200
     items = client.get(f"/api/meals/{quick.json()['id']}").json()['items']
     assert items[0]['method'] == '炒' and items[1]['is_oil']
+    assert [item['category'] for item in quick.json()['items']] == ['主食/谷物', '']
+    assert [item['category'] for item in items] == ['主食/谷物', '']
     assert all(item['confidence'] == 1 and item['matched'] is True for item in items)
 
 

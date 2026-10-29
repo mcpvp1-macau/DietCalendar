@@ -42,7 +42,7 @@ def main():
     print(f"4/9/4 偏差超限项: {len(deviations)} {deviations}")
     print(f"alias 为 0: {zero_alias}")
     print(f"格式或数值无效: {len(bad_rows) + len(invalid)}")
-    return int(header != list(FIELDS) or len(rows) != 526 or bool(duplicates or empty or deviations or zero_alias or bad_rows or invalid))
+    return int(header != list(FIELDS) or len(rows) != 530 or bool(duplicates or empty or deviations or zero_alias or bad_rows or invalid))
 
 
 if __name__ == "__main__":

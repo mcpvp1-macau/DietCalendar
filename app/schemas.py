@@ -38,6 +38,7 @@ class ItemOut(ItemIn):
     id: int | None = None
     is_oil: int = 0
     user_edited: int = 0
+    category: str = ""
 
 
 class MealOut(BaseModel):

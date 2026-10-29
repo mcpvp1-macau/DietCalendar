@@ -25,3 +25,6 @@ html,body{min-height:100dvh;overflow-x:hidden}body{font-size:var(--text-15);line
 
 .method-note{margin-top:6px;color:var(--muted);font-size:12px}
 .oil-badge{font-size:11px;padding:2px 7px;border-radius:999px;background:var(--line);color:var(--muted)}.oil-badge-manual{background:var(--accent-soft);color:var(--accent)}.rough-badge{background:#fff0d7;color:#a65a00}
+
+.method-placeholder{width:65px;flex:0 1 65px;text-align:center}
+@media(max-width:360px){.method-placeholder{width:54px;flex-basis:54px}}
