@@ -308,8 +308,8 @@ async function openLabelCrop(file, form) {
     layer.innerHTML=`<div class="sheet crop-sheet" role="dialog" aria-modal="true" aria-label="框出营养成分表"><div class="sheet-head crop-head"><button class="text-button" data-crop="retake" aria-label="重拍">‹ 重拍</button><h2>框出营养成分表</h2><button class="text-button" data-crop="done" aria-label="完成裁剪">完成</button></div><div class="crop-image-wrap"><div class="crop-stage"><img class="crop-image" alt="待裁剪的营养成分表"><div class="crop-box" aria-label="裁剪区域"><span class="crop-handle nw" data-corner="nw"></span><span class="crop-handle ne" data-corner="ne"></span><span class="crop-handle sw" data-corner="sw"></span><span class="crop-handle se" data-corner="se"></span></div></div></div><div class="crop-controls"><button class="secondary" data-crop="all" aria-label="全选图片">全选</button><button class="secondary" data-crop="rotate" aria-label="旋转 90 度">旋转 90°</button><button class="secondary" data-crop="reset" aria-label="重置裁剪">重置</button><button class="secondary" data-crop="cancel" aria-label="取消裁剪">取消</button></div><p class="crop-status small muted" aria-live="polite"></p></div>`;
     overlay.appendChild(layer);
     const stage=layer.querySelector('.crop-stage'), img=layer.querySelector('.crop-image'), box=layer.querySelector('.crop-box');
-    const canvas=document.createElement('canvas'); let turns=0, rect={x:.1,y:.1,w:.8,h:.8}, busy=false, drag=null, disposed=false;
-    layer.cleanup=()=>{if(disposed)return; disposed=true; source.close?.(); layer.remove();};
+    const canvas=document.createElement('canvas'); let turns=0, rect={x:.1,y:.1,w:.8,h:.8}, busy=false, drag=null, disposed=false, recognitionTimer=null;
+    layer.cleanup=()=>{clearInterval(recognitionTimer); recognitionTimer=null; if(disposed)return; disposed=true; source.close?.(); layer.remove();};
     function drawImage() {
       const w=source.width||source.naturalWidth, h=source.height||source.naturalHeight;
       canvas.width=turns%2?h:w; canvas.height=turns%2?w:h;
@@ -340,22 +340,29 @@ async function openLabelCrop(file, form) {
       if(action==='reset'){turns=0;rect={x:.1,y:.1,w:.8,h:.8};drawImage();renderBox();}
       if(action==='rotate'){rect={x:1-rect.y-rect.h,y:rect.x,w:rect.h,h:rect.w};turns=(turns+1)%4;drawImage();renderBox();}
       if(action==='done'){
-        busy=true; layer.querySelectorAll('button').forEach(b=>b.disabled=true); layer.querySelector('.crop-status').textContent='识别中…';
+        busy=true; layer.querySelectorAll('button').forEach(b=>b.disabled=true);
+        const status=layer.querySelector('.crop-status'), message=overlay.querySelector('#label-message');
+        if(message)message.textContent='';
+        let elapsed=0; status.textContent='识别中 0 秒…';
+        recognitionTimer=setInterval(()=>{elapsed+=1;status.textContent=`识别中 ${elapsed} 秒…`;},1000);
         try {
           const sw=rect.w*canvas.width, sh=rect.h*canvas.height, scale=Math.min(1,1600/Math.max(sw,sh)), out=document.createElement('canvas');
           out.width=Math.max(1,Math.round(sw*scale)); out.height=Math.max(1,Math.round(sh*scale));
           out.getContext('2d').drawImage(canvas,rect.x*canvas.width,rect.y*canvas.height,sw,sh,0,0,out.width,out.height);
           const blob=await new Promise((resolve,reject)=>out.toBlob(b=>b?resolve(b):reject(new Error('导出失败')),'image/jpeg',0.92));
           const body=new FormData(); body.append('photo',blob,'label.jpg');
-          let draft=null; try {draft=await api('/api/pantry/label',{method:'POST',body});} catch(error) { if(error.message==='请重新登录')throw error; }
-          if(!form.isConnected || disposed)return;
+          const controller=new AbortController(), requestTimer=setTimeout(()=>controller.abort(),30000);
+          let draft;
+          try { draft=await api('/api/pantry/label',{method:'POST',body,signal:controller.signal}); }
+          finally { clearTimeout(requestTimer); }
+          if(!form.isConnected || disposed){clearInterval(recognitionTimer);recognitionTimer=null;return;}
           if(form.previewUrl)URL.revokeObjectURL(form.previewUrl); form.cropBlob=blob; form.previewUrl=URL.createObjectURL(blob);
           overlay.querySelector('#label-preview').innerHTML=`<div class="label-preview"><img class="label-preview-img" src="${form.previewUrl}" alt="裁剪后的标签"><span class="small muted">已按裁剪区域识别</span></div>`;
-          const message=overlay.querySelector('#label-message'), keys=['kcal100','protein100','fat100','carb100','fiber100','serving_label']; let found=false;
-          if(draft) keys.forEach(key=>{if(draft[key]!=null&&draft[key]!==''){form.elements[key].value=draft[key];found=true;}});
-          message.innerHTML=`<div class="warning">${found?'本地 OCR 读数，请核对后再保存'+(draft.confidence!=null&&Number(draft.confidence)<0.6?'（识别把握较低）':''):'没读到营养成分表，请手动填写'}${(draft?.warnings||[]).map(w=>`<div>${esc(w)}</div>`).join('')}${draft?.energy_raw?`<div>能量原文：${esc(draft.energy_raw)}</div>`:''}</div>`;
+          const keys=['kcal100','protein100','fat100','carb100','fiber100','serving_label']; let found=0;
+          if(draft) keys.forEach(key=>{if(draft[key]!=null&&draft[key]!==''){form.elements[key].value=draft[key];if(key==='serving_label'?String(draft[key]).trim()!=='':Number(draft[key])>0)found+=1;}});
+          message.innerHTML=found>=2?`<div class="label-message-success small">已识别 ${found} 项，请核对后保存</div>`:'<div class="label-message-failure small">没识别到，请手动填写</div>';
           layer.cleanup();
-        } catch(error) { if(!disposed){busy=false;layer.querySelectorAll('button').forEach(b=>b.disabled=false);layer.querySelector('.crop-status').textContent='处理失败，请重试';} }
+        } catch(error) { if(!disposed){clearInterval(recognitionTimer);recognitionTimer=null;busy=false;layer.querySelectorAll('button').forEach(b=>b.disabled=false);status.textContent='识别失败，请重试';} }
       }
     });
   } catch(error) { source?.close?.(); showNotice('无法读取照片，请重试'); }
