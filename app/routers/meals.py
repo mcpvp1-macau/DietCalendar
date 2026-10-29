@@ -66,7 +66,7 @@ def _meal_dict(row: Any, item_rows: list[Any]) -> dict[str, Any]:
     items = [dict(item) for item in item_rows]
     for item in items:
         item["manual"] = int(item["manual"] or 0)
-        item["matched"] = item["food_id"] is not None
+        item["matched"] = item["food_id"] is not None or bool(item["manual"]) or bool(item["is_oil"])
         item["name"] = item["name_norm"]
     summary = {
         "kcal": sum(_number(item["kcal"]) for item in items),

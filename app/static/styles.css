@@ -24,4 +24,4 @@ html,body{min-height:100dvh;overflow-x:hidden}body{font-size:var(--text-15);line
 .import-heading{margin-top:16px}.import-heading .text-button{color:var(--muted);font-size:13px;font-weight:500}
 
 .method-note{margin-top:6px;color:var(--muted);font-size:12px}
-.oil-badge{font-size:11px;padding:2px 7px;border-radius:999px;background:var(--line);color:var(--muted)}.oil-badge-manual{background:var(--accent-soft);color:var(--accent)}
+.oil-badge{font-size:11px;padding:2px 7px;border-radius:999px;background:var(--line);color:var(--muted)}.oil-badge-manual{background:var(--accent-soft);color:var(--accent)}.rough-badge{background:#fff0d7;color:#a65a00}

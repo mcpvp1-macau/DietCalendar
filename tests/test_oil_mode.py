@@ -26,6 +26,7 @@ def test_modes_and_validation(meal_client):
     client, url = meal_client
     food = {'name_raw': '鸡胸', 'grams': 200, 'method': '炒', 'manual': True, 'kcal': 300, 'protein': 40}
     meal = client.patch(url, json={'items': [food]}).json()
+    assert meal['items'][0]['matched'] is True
     assert meal['oil_mode'] == 'auto'
     assert next(i for i in meal['items'] if i['is_oil'])['grams'] == 16
     oil = next(i for i in meal['items'] if i['is_oil'])
@@ -62,6 +63,7 @@ def test_manual_oil_and_quick_method(meal_client):
     meal = response.json()
     assert meal['oil_mode'] == 'manual' and meal['est_kcal'] == pytest.approx(278.4)
     assert next(item for item in meal['items'] if item['is_oil'])['grams'] == 5
+    assert next(item for item in meal['items'] if item['is_oil'])['matched'] is True
     rice['method'] = '蒸'
     meal = client.patch(url, json={'items': [rice, oil]}).json()
     assert meal['est_kcal'] == pytest.approx(278.4)
@@ -76,6 +78,7 @@ def test_manual_oil_and_quick_method(meal_client):
     assert quick.status_code == 200
     items = client.get(f"/api/meals/{quick.json()['id']}").json()['items']
     assert items[0]['method'] == '炒' and items[1]['is_oil']
+    assert all(item['confidence'] == 1 and item['matched'] is True for item in items)
 
 
 def test_v7_migration(tmp_path, monkeypatch):

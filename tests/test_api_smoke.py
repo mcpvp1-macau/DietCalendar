@@ -36,7 +36,7 @@ def test_login_upload_ready_and_soft_delete(tmp_path, monkeypatch):
     monkeypatch.setattr(
         vision,
         "estimate",
-        lambda _: {"items": [{"name": "米饭", "grams": 100, "method": "蒸", "confidence": 0.9}]},
+        lambda _: {"items": [{"name": "米饭", "grams": 100, "method": "蒸", "confidence": 0.6}]},
     )
 
     with TestClient(app) as client:
@@ -65,6 +65,7 @@ def test_login_upload_ready_and_soft_delete(tmp_path, monkeypatch):
         assert body["status"] == "ready"
         assert len(body["items"]) == 1
         assert body["items"][0]["grams"] == pytest.approx(100)
+        assert body["items"][0]["confidence"] == pytest.approx(0.6)
         assert body["items"][0]["kcal"] == pytest.approx(115, abs=0.01)
         assert body["photo_url"] == "/api/media/" + body["photo_key"].lstrip("/")
         assert body["thumb_url"] == "/api/media/" + body["thumb_key"].lstrip("/")
