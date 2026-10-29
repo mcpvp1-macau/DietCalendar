@@ -60,14 +60,14 @@ tailscale serve (TLS + 身份头)
 |---|---|---|
 | 容器 | Docker Desktop for Mac (ARM64)，VM 内存 3 GB、CPU 4 | 满足"跑在容器里"；Colima 更省内存但要手写 launchd，v1 先用 Desktop，卡内存再换 |
 | 后端 | Python 3.12-slim + FastAPI + Uvicorn，1 worker | 单用户，SQLite 并发足够；不用 Postgres |
-| 库 | SQLite WAL，`/data` 卷挂载 | 单文件备份、可直接 sqlite3 查 |
+| 库 | SQLite WAL，`/data` 卷挂载 | 单份在线数据、可直接 sqlite3 查 |
 | 前端 | 单页原生 JS + CSS，无框架无构建 | 省掉 node 工具链和镜像层；图表用内联 SVG 手绘 |
 | 图片 | Pillow + pillow-heif | iPhone HEIC 必须转码 |
 | 识别 | 宿主 Ollama `/v1/chat/completions`，httpx，timeout 180 s | 复用已装模型；首次冷加载约 60–90 s，之后 15 s |
 | 入口 | FastAPI 挂 `/`，`<input type="file" accept="image/*" capture="environment">` | iOS PWA 无 getUserMedia 相机权限，文件输入是唯一稳的路 |
 | 部署 | docker compose，`restart: unless-stopped`，`127.0.0.1:8790:8000` | 只绑回环，公网无入口 |
 | 反代 | `tailscale serve --bg --https=8444 http://127.0.0.1:8790` | 自动 Let's Encrypt 证书，tailnet 内 HTTPS |
-| 备份 | launchd 每日 03:30：`sqlite3 .backup` + rsync 照片 | 保留 14 日 + 6 月 |
+| 清理 | 每周运行 `scripts/maintenance.sh` | 清理 7 天前的构建缓存和悬空镜像；数据库超过 50 MB 才 VACUUM |
 
 镜像体积预计 400–500 MB（含 pillow-heif 轮子），冷启动 <3 s。
 
@@ -191,10 +191,10 @@ tailscale serve status        # 确认三条并存
 
 ---
 
-## 9. 备份与隐私
+## 9. 存储与隐私
 
-- 每日 03:30 launchd：`sqlite3 dietcal.db ".backup 备份/db-YYYYMMDD.db"` + `rsync -a photos/ 备份/photos/`；保留 14 日 + 每月 1 份 6 个月。
-- 每周一次 `PRAGMA integrity_check`，失败即通知（走 Hermes 微信）。
+- 应用只保留一份线上数据：`data/dietcal.db` 和 `data/photos/`；照片原图降采样到长边 2048 像素，约 500 KB/张。
+- 每周运行 `scripts/maintenance.sh`，清理 7 天前的构建缓存和悬空镜像；数据库超过 50 MB 才执行 `VACUUM`。
 - 隐私：照片和数据库只在本机；无外部 API；Tailscale 不开启 Funnel；容器只绑回环。
 
 ---
@@ -207,7 +207,7 @@ tailscale serve status        # 确认三条并存
 | **M1 骨架** | FastAPI + SQLite + 登录 + 上传落盘 + `/media` 出图 | 手机拍照上传，`photos/2026/10/29/*.jpg` 出现，手机能看到原图 | 0.5–1 d |
 | **M2 识别** | 预处理 + VLM + 匹配 + 算术 + 确认页 + 重试 | 10 张真实餐照跑通，条目可改，合计随克数实时变 | 1–1.5 d |
 | **M3 日历统计** | 月历、当天时间线、7/30 天统计、CSV | 日历能翻月，数字与库一致（抽查 3 天手算对上） | 1 d |
-| **M4 打磨** | PWA、离线提示、备份任务、开机自启、错误态 | 手机关 WiFi 只开 Tailscale 可用；重启机器后自动恢复 | 0.5 d |
+| **M4 打磨** | PWA、离线提示、定期清理、开机自启、错误态 | 手机关 WiFi 只开 Tailscale 可用；重启机器后自动恢复 | 0.5 d |
 
 合计 **3.5–4.5 个专注工作日**，按晚上做算 5–7 天。
 

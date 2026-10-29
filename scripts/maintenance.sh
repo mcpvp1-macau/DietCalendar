@@ -6,22 +6,26 @@ REPO_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 DATA_DIR="${DATA_DIR:-$REPO_DIR/data}"
 DB="$DATA_DIR/dietcal.db"
 
+docker_available() {
+  command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1
+}
+
 report() {
   echo "--- $1 ---"
-  if command -v docker >/dev/null 2>&1; then
+  if docker_available; then
     docker system df || echo "提示：无法读取 Docker 空间占用，请检查 Docker 是否运行。"
   else
-    echo "提示：未安装 Docker，跳过 Docker 空间统计。"
+    echo "提示：Docker 不可用，跳过 Docker 空间统计。"
   fi
   du -sh "$DATA_DIR" || echo "提示：无法读取 data 目录大小：$DATA_DIR"
 }
 
 report "清理前"
-if command -v docker >/dev/null 2>&1; then
+if docker_available; then
   docker image prune -f --filter until=168h || echo "提示：Docker 镜像清理失败。"
   docker builder prune -f --filter until=168h || echo "提示：Docker 构建缓存清理失败。"
 else
-  echo "提示：未安装 Docker，跳过镜像和构建缓存清理。"
+  echo "提示：Docker 不可用，跳过镜像和构建缓存清理。"
 fi
 
 if [ -f "$DB" ]; then

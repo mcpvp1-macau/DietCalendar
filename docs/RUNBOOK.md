@@ -32,25 +32,21 @@ docker compose up -d --build --force-recreate
 
 按 `Ctrl-C` 只退出日志跟随，不会停止容器。
 
-## 4. 备份与恢复
+## 4. 存储与清理
 
-手动备份和查看备份日志：
+应用数据只有一份，位于挂载卷 `data/`：`data/dietcal.db` 和 `data/photos/`。系统没有任何副本或备份，误删后不可恢复；不要直接删除 `data/`。
+
+照片原图在写入前已降采样到长边 2048 像素，约 500 KB/张。按每天三餐估算，照片约增长 1.3 GB/年，实际取决于图片内容。
+
+容器日志使用 `json-file` 驱动，单个日志文件上限 10 MB，最多保留 3 个，合计上限 30 MB（配置已写入 `docker-compose.yml`）。
+
+构建缓存和悬空镜像每周清理一次：
 
 ```bash
-bash scripts/backup.sh
-ls -lh "$HOME/Documents/饮食备份"/db-*.db
+bash scripts/maintenance.sh
 ```
 
-恢复指定数据库时，先停容器，再替换数据库，最后启动容器：
-
-```bash
-docker compose down
-cp "$HOME/Documents/饮食备份/db-20261029.db" data/dietcal.db
-docker compose up -d
-curl -fsS http://127.0.0.1:8790/healthz
-```
-
-恢复前建议先把当前 `data/dietcal.db` 另存一份；照片备份位于备份目录的 `photos/`，需要时用 `rsync -a "$HOME/Documents/饮食备份/photos/" data/photos/` 恢复。不要在容器运行时直接覆盖 SQLite 文件。
+脚本清理 7 天前的悬空镜像和构建缓存；也可用 `docker system df` 手动检查 Docker 空间占用。SQLite 数据库超过 50 MB 时，脚本才会自动执行 `VACUUM`。
 
 ## 5. 换端口
 
@@ -93,15 +89,3 @@ docker compose ps
 ```
 
 如果 `docker info` 报无法连接 daemon，先打开 Docker Desktop；如果识别仍超时，检查宿主 Ollama 是否监听 11434，以及 `.env` 中的模型名是否存在。
-
-## 7. 存储增长与清理
-
-按每天三餐估算，新上传照片的归档图长边最多 2048 像素、JPEG 质量 90，连同展示图和缩略图预计 `data/photos/` 增长约 1.3 GB/年；实际取决于图片内容，旧照片不会自动压缩。`data/dietcal.db` 预计每年仅增长数 MB。备份目录的 `photos/` 是照片的 rsync 镜像，也预计增长约 1.3 GB/年；数据库快照体积较小，保留最近 14 份，另保留最近 6 个自然月各月最新的一份（可能与前 14 份重合）。
-
-每周可手动运行以下命令，也可将其加入本机定时任务：
-
-```bash
-bash scripts/maintenance.sh
-```
-
-脚本打印清理前后的 Docker 空间和 `data/` 大小，清理超过 168 小时的未使用镜像和构建缓存；数据库大于 50 MiB 时执行 SQLite `VACUUM`。容器日志使用 `json-file` 驱动，每个日志文件最多 10 MB，保留 3 个；修改日志配置后需执行 `docker compose up -d --force-recreate` 才会生效。脚本遇到错误会打印提示并继续执行。
