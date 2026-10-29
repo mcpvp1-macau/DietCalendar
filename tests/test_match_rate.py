@@ -17,7 +17,7 @@ NAMES = [
 def seed_connection():
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
-    conn.execute("CREATE TABLE foods (id INTEGER PRIMARY KEY, name TEXT, alias TEXT, kcal100 REAL)")
+    conn.execute("CREATE TABLE foods (id INTEGER PRIMARY KEY, name TEXT, alias TEXT, kcal100 REAL, retired INTEGER NOT NULL DEFAULT 0)")
     conn.execute("CREATE TABLE aliases (id INTEGER PRIMARY KEY, raw_name TEXT, food_id INTEGER)")
     path = Path(__file__).resolve().parents[1] / "app/seed/foods.csv"
     with path.open(encoding="utf-8", newline="") as file:

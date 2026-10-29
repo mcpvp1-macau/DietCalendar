@@ -10,7 +10,7 @@ from app.main import app
 def test_food_search_prioritizes_exact_name(tmp_path, monkeypatch):
     """搜索按名称精确、前缀、包含、别名包含的顺序返回。"""
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "dietcal.db")
-    monkeypatch.setattr(db, "load_seed_foods", lambda conn: (0, 0))
+    monkeypatch.setattr(db, "load_seed_foods", lambda conn: (0, 0, 0, 0))
     monkeypatch.setattr(settings, "app_secret", "test-app-secret")
     monkeypatch.setattr(settings, "passcode", "2580")
 

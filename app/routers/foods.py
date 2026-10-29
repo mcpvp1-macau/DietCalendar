@@ -22,7 +22,7 @@ async def search_foods(q: str = "", limit: int = Query(default=20, ge=1, le=50))
         rows = conn.execute(
             """SELECT id, name, category, kcal100, protein100, default_g
                FROM foods
-               WHERE name LIKE ? OR alias LIKE ?
+               WHERE retired=0 AND (name LIKE ? OR alias LIKE ?)
                ORDER BY CASE
                           WHEN name = ? THEN 0
                           WHEN name LIKE ? THEN 1

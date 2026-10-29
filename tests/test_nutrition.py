@@ -129,7 +129,7 @@ def test_dish_matching_regressions():
 def test_form_guard_and_bigram_minimum():
     conn = sqlite3.connect(':memory:')
     conn.row_factory = sqlite3.Row
-    conn.execute('CREATE TABLE foods (id INTEGER PRIMARY KEY, name TEXT, alias TEXT)')
+    conn.execute('CREATE TABLE foods (id INTEGER PRIMARY KEY, name TEXT, alias TEXT, retired INTEGER NOT NULL DEFAULT 0)')
     conn.execute('CREATE TABLE aliases (id INTEGER PRIMARY KEY, raw_name TEXT, food_id INTEGER)')
     conn.executemany('INSERT INTO foods (name, alias) VALUES (?, ?)', [('鱼香鸡丝', ''), ('牛肉饭', '')])
     assert match_food(conn, '鸡丝凉面')[2] not in {'substring', 'bigram'}

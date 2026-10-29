@@ -43,7 +43,7 @@ def match_food(conn, raw: str) -> tuple[Optional[sqlite3.Row], float, str, str]:
     name = normalize_name(raw)
     if not name:
         return None, 0.0, "none", "unknown"
-    rows = conn.execute("SELECT * FROM foods ORDER BY id").fetchall()
+    rows = conn.execute("SELECT * FROM foods WHERE retired=0 ORDER BY id").fetchall()
     aliases = {}
     for alias in conn.execute("SELECT raw_name, food_id FROM aliases ORDER BY id"):
         aliases.setdefault(alias[1], []).append(alias[0])

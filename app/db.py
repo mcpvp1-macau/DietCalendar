@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS foods (
  id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, alias TEXT DEFAULT '',
  category TEXT NOT NULL, kcal100 REAL NOT NULL, protein100 REAL NOT NULL,
  fat100 REAL NOT NULL, carb100 REAL NOT NULL, fiber100 REAL DEFAULT 0,
- default_g INTEGER DEFAULT 100, source TEXT NOT NULL, verified INTEGER DEFAULT 0
+ default_g INTEGER DEFAULT 100, source TEXT NOT NULL, verified INTEGER DEFAULT 0,
+ retired INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS pantry (
  id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, alias TEXT DEFAULT '',
@@ -104,8 +105,8 @@ def get_conn() -> sqlite3.Connection:
     return connect()
 
 
-def load_seed_foods(conn: sqlite3.Connection) -> tuple[int, int]:
-    """按名称同步种子，保留已有 ID 和 verified；返回新增及更新数。"""
+def load_seed_foods(conn: sqlite3.Connection) -> tuple[int, int, int, int]:
+    """按名称同步种子，保留已有 ID 和 verified；返回新增、更新、删除及退役数。"""
     path = Path(__file__).parent / "seed" / "foods.csv"
     with path.open(encoding="utf-8", newline="") as file:
         rows = list(csv.DictReader(file))
@@ -119,9 +120,18 @@ def load_seed_foods(conn: sqlite3.Connection) -> tuple[int, int]:
         ON CONFLICT(name) DO UPDATE SET
           alias=excluded.alias, category=excluded.category, kcal100=excluded.kcal100,
           protein100=excluded.protein100, fat100=excluded.fat100, carb100=excluded.carb100,
-          fiber100=excluded.fiber100, default_g=excluded.default_g, source=excluded.source""", rows)
+          fiber100=excluded.fiber100, default_g=excluded.default_g, source=excluded.source,
+          retired=0""", rows)
     added = conn.execute("SELECT COUNT(*) FROM foods").fetchone()[0] - before
-    return added, len(rows) - added
+    conn.execute("CREATE TEMP TABLE IF NOT EXISTS seed_food_names (name TEXT PRIMARY KEY)")
+    conn.execute("DELETE FROM seed_food_names")
+    conn.executemany("INSERT OR IGNORE INTO seed_food_names (name) VALUES (?)", ((row["name"],) for row in rows))
+    deleted = conn.execute("""DELETE FROM foods WHERE name NOT IN (SELECT name FROM seed_food_names)
+        AND NOT EXISTS (SELECT 1 FROM items WHERE items.food_id=foods.id)""").rowcount
+    retired = conn.execute("""UPDATE foods SET retired=1 WHERE retired=0
+        AND name NOT IN (SELECT name FROM seed_food_names)
+        AND EXISTS (SELECT 1 FROM items WHERE items.food_id=foods.id)""").rowcount
+    return added, len(rows) - added, deleted, retired
 
 
 def init_db() -> None:
@@ -146,8 +156,11 @@ def init_db() -> None:
             expenditure_columns = {row["name"] for row in conn.execute("PRAGMA table_info(daily_expenditure)")}
             if "last_sample_at" not in expenditure_columns:
                 conn.execute("ALTER TABLE daily_expenditure ADD COLUMN last_sample_at TEXT DEFAULT NULL")
-            conn.execute("PRAGMA user_version=8")
-            added, updated = load_seed_foods(conn)
-        logging.getLogger("uvicorn.error").info("种子库同步：新增 %d 条 / 更新 %d 条", added, updated)
+            food_columns = {row["name"] for row in conn.execute("PRAGMA table_info(foods)")}
+            if "retired" not in food_columns:
+                conn.execute("ALTER TABLE foods ADD COLUMN retired INTEGER NOT NULL DEFAULT 0")
+            conn.execute("PRAGMA user_version=9")
+            added, updated, deleted, retired = load_seed_foods(conn)
+        logging.getLogger("uvicorn.error").info("种子库同步：新增 %d / 更新 %d / 删除 %d / 退役 %d", added, updated, deleted, retired)
     finally:
         conn.close()
