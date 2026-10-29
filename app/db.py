@@ -1,6 +1,7 @@
 """数据库连接、结构与食物种子数据。"""
 
 import csv
+import logging
 import os
 import sqlite3
 from pathlib import Path
@@ -103,21 +104,28 @@ def get_conn() -> sqlite3.Connection:
     return connect()
 
 
-def load_seed_foods(conn: sqlite3.Connection) -> None:
-    """将食物种子文件导入数据库，跳过已有名称。"""
+def load_seed_foods(conn: sqlite3.Connection) -> tuple[int, int]:
+    """按名称同步种子，保留已有 ID 和 verified；返回新增及更新数。"""
     path = Path(__file__).parent / "seed" / "foods.csv"
     with path.open(encoding="utf-8", newline="") as file:
-        rows = csv.DictReader(file)
-        conn.executemany(
-            """INSERT OR IGNORE INTO foods
-            (name, alias, category, kcal100, protein100, fat100, carb100,
-             fiber100, default_g, source)
-            VALUES (:name, :alias, :category, :kcal100, :protein100, :fat100,
-                    :carb100, :fiber100, :default_g, :source)""", rows)
+        rows = list(csv.DictReader(file))
+    before = conn.execute("SELECT COUNT(*) FROM foods").fetchone()[0]
+    conn.executemany(
+        """INSERT INTO foods
+        (name, alias, category, kcal100, protein100, fat100, carb100,
+         fiber100, default_g, source, verified)
+        VALUES (:name, :alias, :category, :kcal100, :protein100, :fat100,
+                :carb100, :fiber100, :default_g, :source, 0)
+        ON CONFLICT(name) DO UPDATE SET
+          alias=excluded.alias, category=excluded.category, kcal100=excluded.kcal100,
+          protein100=excluded.protein100, fat100=excluded.fat100, carb100=excluded.carb100,
+          fiber100=excluded.fiber100, default_g=excluded.default_g, source=excluded.source""", rows)
+    added = conn.execute("SELECT COUNT(*) FROM foods").fetchone()[0] - before
+    return added, len(rows) - added
 
 
 def init_db() -> None:
-    """初始化表结构并在食物表为空时加载种子。"""
+    """初始化表结构并同步食物种子。"""
     conn = connect()
     try:
         conn.executescript(SCHEMA)
@@ -139,7 +147,7 @@ def init_db() -> None:
             if "last_sample_at" not in expenditure_columns:
                 conn.execute("ALTER TABLE daily_expenditure ADD COLUMN last_sample_at TEXT DEFAULT NULL")
             conn.execute("PRAGMA user_version=8")
-            if conn.execute("SELECT COUNT(*) FROM foods").fetchone()[0] == 0:
-                load_seed_foods(conn)
+            added, updated = load_seed_foods(conn)
+        logging.getLogger("uvicorn.error").info("种子库同步：新增 %d 条 / 更新 %d 条", added, updated)
     finally:
         conn.close()
