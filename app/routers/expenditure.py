@@ -55,7 +55,7 @@ def _range(start: str | None, end: str | None) -> tuple[str, str]:
 @router.get('/api/expenditure')
 def get_expenditure(from_date: str | None = Query(None, alias='from'), to_date: str | None = Query(None, alias='to')):
     with closing(db.connect()) as conn:
-        rows = conn.execute('SELECT date,total_kcal,basal_kcal,active_kcal,source,last_sample_at,note FROM daily_expenditure WHERE date BETWEEN ? AND ? ORDER BY date', _range(from_date, to_date)).fetchall()
+        rows = conn.execute('SELECT date,total_kcal,basal_kcal,active_kcal,source,last_sample_at,last_sample_full,note FROM daily_expenditure WHERE date BETWEEN ? AND ? ORDER BY date', _range(from_date, to_date)).fetchall()
         return {'days': [dict(row) for row in rows]}
 
 
@@ -172,7 +172,8 @@ def _import_file(path: str, name: str, started: float):
                                     if day not in weights or stamp > weights[day][0]:
                                         weights[day] = (stamp, kg)
                                 else:
-                                    day_energy = energy.setdefault(day, {'last_sample': None})
+                                    day_energy = energy.setdefault(day, {'last_sample': None, 'sample_count': 0})
+                                    day_energy['sample_count'] += 1
                                     if day_energy['last_sample'] is None or stamp > day_energy['last_sample']:
                                         day_energy['last_sample'] = stamp
                                     bucket = day_energy.setdefault(kind, [0.0, 0.0, False])
@@ -192,22 +193,27 @@ def _import_file(path: str, name: str, started: float):
         if invalid:
             warnings.append(f'跳过 {invalid} 条无效记录')
         days = sorted(set(energy) | set(weights))
-        imported = skipped = weight_days = 0
+        imported = skipped = kept = weight_days = 0
         with closing(db.connect()) as conn, conn:
             for day, kinds in sorted(energy.items()):
-                row = conn.execute('SELECT source FROM daily_expenditure WHERE date=?', (day,)).fetchone()
+                row = conn.execute('SELECT source,last_sample_full FROM daily_expenditure WHERE date=?', (day,)).fetchone()
                 if row and row['source'] == 'manual':
                     skipped += 1
+                    continue
+                last_sample_full = kinds['last_sample'].strftime('%Y-%m-%d %H:%M')
+                if row and row['last_sample_full'] is not None and last_sample_full <= row['last_sample_full']:
+                    kept += 1
                     continue
                 def value(kind):
                     bucket = kinds.get(kind, [0, 0, False])
                     return bucket[1] if bucket[2] else bucket[0]
                 basal, active = round(value('basal'), 1), round(value('active'), 1)
                 last_sample_at = kinds['last_sample'].strftime('%H:%M') if kinds.get('last_sample') else None
-                conn.execute("""INSERT INTO daily_expenditure(date,total_kcal,basal_kcal,active_kcal,source,last_sample_at,note)
-                    VALUES(?,?,?,?,'apple',?,'') ON CONFLICT(date) DO UPDATE SET total_kcal=excluded.total_kcal,
+                conn.execute("""INSERT INTO daily_expenditure(date,total_kcal,basal_kcal,active_kcal,source,last_sample_at,last_sample_full,sample_count,note)
+                    VALUES(?,?,?,?,'apple',?,?,?,'') ON CONFLICT(date) DO UPDATE SET total_kcal=excluded.total_kcal,
                     basal_kcal=excluded.basal_kcal,active_kcal=excluded.active_kcal,source='apple',
-                    last_sample_at=excluded.last_sample_at,note='',updated_at=datetime('now','localtime')""", (day, round(basal + active, 1), basal, active, last_sample_at))
+                    last_sample_at=excluded.last_sample_at,last_sample_full=excluded.last_sample_full,sample_count=excluded.sample_count,
+                    note='',updated_at=datetime('now','localtime')""", (day, round(basal + active, 1), basal, active, last_sample_at, last_sample_full, kinds['sample_count']))
                 imported += 1
             for day, (_, kg) in sorted(weights.items()):
                 row = conn.execute('SELECT source FROM body_weight WHERE date=?', (day,)).fetchone()
@@ -217,7 +223,9 @@ def _import_file(path: str, name: str, started: float):
                     ON CONFLICT(date) DO UPDATE SET kg=excluded.kg,source='apple',updated_at=datetime('now','localtime')""", (day, kg))
                 weight_days += 1
             _check_limits(started)
-            result = {'days_imported': imported, 'days_skipped': skipped, 'range_from': days[0] if days else None, 'range_to': days[-1] if days else None, 'warnings': warnings, 'weight_days': weight_days}
+            if kept:
+                warnings.append(f'保留 {kept} 天已有更新数据')
+            result = {'days_imported': imported, 'days_skipped': skipped, 'days_kept': kept, 'range_from': days[0] if days else None, 'range_to': days[-1] if days else None, 'warnings': warnings, 'weight_days': weight_days}
             conn.execute('INSERT INTO imports(filename,days_imported,days_skipped,range_from,range_to,warnings) VALUES(?,?,?,?,?,?)', (name, imported, skipped, result['range_from'], result['range_to'], json.dumps(warnings, ensure_ascii=False)))
         return result
     except (ET.ParseError, zipfile.BadZipFile, EOFError, StopIteration, OSError, RuntimeError) as exc:
@@ -235,7 +243,7 @@ def put_expenditure(day: str, payload: ExpenditureIn):
         conn.execute("""INSERT INTO daily_expenditure(date,total_kcal,basal_kcal,active_kcal,source,last_sample_at,note)
         VALUES(?,?,?,?, 'manual',?,?) ON CONFLICT(date) DO UPDATE SET total_kcal=excluded.total_kcal,
         basal_kcal=excluded.basal_kcal,active_kcal=excluded.active_kcal,source='manual',
-        last_sample_at=excluded.last_sample_at,note=excluded.note,updated_at=datetime('now','localtime')""", (day,total,basal,active,payload.last_sample_at,payload.note))
+        last_sample_at=excluded.last_sample_at,last_sample_full=NULL,sample_count=NULL,note=excluded.note,updated_at=datetime('now','localtime')""", (day,total,basal,active,payload.last_sample_at,payload.note))
         return dict(conn.execute('SELECT date,total_kcal,basal_kcal,active_kcal,source,last_sample_at,note FROM daily_expenditure WHERE date=?', (day,)).fetchone())
 
 

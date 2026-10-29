@@ -96,7 +96,9 @@ def test_import_stats_and_zip(client):
         z.writestr('apple_health_export/export.xml', xml)
     again = client.post('/api/expenditure/import', files={'file': ('export.zip', archive.getvalue(), 'application/zip')})
     assert again.status_code == 200
-    assert again.json() == result.json()
+    assert again.json()['days_imported'] == 0
+    assert again.json()['days_kept'] == 1
+    assert again.json()['days_skipped'] == 1
     assert client.get('/api/expenditure', params={'from': a, 'to': b}).json()['days'] == days
     assert len(client.get('/api/imports').json()['items']) == 2
     before_expenditure = client.get('/api/expenditure', params={'from': a, 'to': b}).json()['days']
@@ -206,9 +208,11 @@ def test_import_is_idempotent_and_manual_rows_have_priority(client):
     first = client.post('/api/expenditure/import', files=payload)
     second = client.post('/api/expenditure/import', files={'file': ('export.xml', xml, 'application/xml')})
     assert first.status_code == second.status_code == 200
-    assert first.json()['days_imported'] == second.json()['days_imported'] == 1
+    assert first.json()['days_imported'] == 1
+    assert second.json()['days_imported'] == 0
+    assert second.json()['days_kept'] == 1
     assert client.get('/api/expenditure', params={'from': imported_day, 'to': imported_day}).json()['days'] == [
-        {'date': imported_day, 'total_kcal': 1600.0, 'basal_kcal': 1600.0, 'active_kcal': 0.0, 'source': 'apple', 'last_sample_at': '08:00', 'note': ''}
+        {'date': imported_day, 'total_kcal': 1600.0, 'basal_kcal': 1600.0, 'active_kcal': 0.0, 'source': 'apple', 'last_sample_at': '08:00', 'last_sample_full': imported_day + ' 08:00', 'note': ''}
     ]
 
     manual_day = (_local_today() - timedelta(days=1)).isoformat()
@@ -221,3 +225,45 @@ def test_import_is_idempotent_and_manual_rows_have_priority(client):
     assert manual_result.json()['days_imported'] == 0
     assert manual_result.json()['days_skipped'] == 1
     assert client.get('/api/expenditure', params={'from': manual_day, 'to': manual_day}).json()['days'][0]['source'] == 'manual'
+
+
+def _snapshot(*records):
+    return ('<HealthData>' + ''.join(
+        f'<Record type="HKQuantityTypeIdentifierBasalEnergyBurned" value="{value}" unit="kcal" startDate="{day} {hour}:00:00 +0800" sourceName="iPhone" />'
+        for day, hour, value in records
+    ) + '</HealthData>').encode()
+
+
+def _import_snapshot(client, *records):
+    response = client.post('/api/expenditure/import', files={'file': ('export.xml', _snapshot(*records), 'application/xml')})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_snapshots_keep_newest_cutoff_and_log(client):
+    day = _local_today().isoformat()
+    _import_snapshot(client, (day, '08', 2000))
+    later = _import_snapshot(client, (day, '16', 1500))
+    assert later['days_imported'] == 1 and later['days_kept'] == 0
+    older = _import_snapshot(client, (day, '08', 3000))
+    assert older['days_kept'] == 1 and older['days_skipped'] == 0
+    assert '保留 1 天已有更新数据' in client.get('/api/imports').json()['items'][0]['warnings']
+    row = client.get('/api/expenditure', params={'from': day, 'to': day}).json()['days'][0]
+    assert (row['total_kcal'], row['last_sample_at'], row['last_sample_full']) == (1500, '16:00', day + ' 16:00')
+    with db.connect() as conn:
+        assert conn.execute('SELECT sample_count FROM daily_expenditure WHERE date=?', (day,)).fetchone()[0] == 1
+
+
+def test_partial_overlap_and_legacy_null_cutoff(client):
+    yesterday = (_local_today() - timedelta(days=1)).isoformat()
+    today = _local_today().isoformat()
+    _import_snapshot(client, (yesterday, '16', 1800), (today, '08', 1000))
+    result = _import_snapshot(client, (yesterday, '08', 900), (today, '16', 1400))
+    assert result['days_kept'] == 1 and result['days_imported'] == 1
+    rows = client.get('/api/expenditure', params={'from': yesterday, 'to': today}).json()['days']
+    assert [row['total_kcal'] for row in rows] == [1800, 1400]
+    with db.connect() as conn:
+        conn.execute('UPDATE daily_expenditure SET last_sample_full=NULL WHERE date=?', (yesterday,))
+    result = _import_snapshot(client, (yesterday, '08', 900))
+    assert result['days_imported'] == 1 and result['days_kept'] == 0
+    assert client.get('/api/expenditure', params={'from': yesterday, 'to': yesterday}).json()['days'][0]['total_kcal'] == 900

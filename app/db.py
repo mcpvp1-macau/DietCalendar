@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS daily_expenditure (
  date TEXT PRIMARY KEY, total_kcal REAL NOT NULL, basal_kcal REAL DEFAULT 0,
  active_kcal REAL DEFAULT 0, source TEXT NOT NULL CHECK(source IN ('manual','apple')),
- last_sample_at TEXT DEFAULT NULL,
+ last_sample_at TEXT DEFAULT NULL, last_sample_full TEXT DEFAULT NULL, sample_count REAL DEFAULT NULL,
  note TEXT DEFAULT '', updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 CREATE TABLE IF NOT EXISTS body_weight (
@@ -156,10 +156,14 @@ def init_db() -> None:
             expenditure_columns = {row["name"] for row in conn.execute("PRAGMA table_info(daily_expenditure)")}
             if "last_sample_at" not in expenditure_columns:
                 conn.execute("ALTER TABLE daily_expenditure ADD COLUMN last_sample_at TEXT DEFAULT NULL")
+            if "last_sample_full" not in expenditure_columns:
+                conn.execute("ALTER TABLE daily_expenditure ADD COLUMN last_sample_full TEXT DEFAULT NULL")
+            if "sample_count" not in expenditure_columns:
+                conn.execute("ALTER TABLE daily_expenditure ADD COLUMN sample_count REAL DEFAULT NULL")
             food_columns = {row["name"] for row in conn.execute("PRAGMA table_info(foods)")}
             if "retired" not in food_columns:
                 conn.execute("ALTER TABLE foods ADD COLUMN retired INTEGER NOT NULL DEFAULT 0")
-            conn.execute("PRAGMA user_version=9")
+            conn.execute("PRAGMA user_version=10")
             added, updated, deleted, retired = load_seed_foods(conn)
         logging.getLogger("uvicorn.error").info("种子库同步：新增 %d / 更新 %d / 删除 %d / 退役 %d", added, updated, deleted, retired)
     finally:
