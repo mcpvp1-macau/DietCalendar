@@ -15,6 +15,7 @@ _LABELS = {
     'carb100': r'碳水化合物|碳水|Carbohydrate',
     'fiber100': r'膳食纤维|纤维|Fiber',
     'sodium100': r'钠|Sodium',
+    'calcium100': r'钙|Calcium',
 }
 _ORDER = ('kcal100', 'protein100', 'fat100', 'carb100', 'sodium100')
 _NUMBER_UNIT = re.compile(r'(?<![\d.])(\d+(?:\.\d+)?)\s*(kcal|kj|千卡|千焦|mg|毫克|g|克)(?![a-z])', re.I)
@@ -25,12 +26,15 @@ def _compatible(key, unit):
     unit = unit.lower()
     if key == 'kcal100':
         return unit in ('kcal', 'kj', '千卡', '千焦')
-    if key == 'sodium100':
+    if key in ('sodium100', 'calcium100'):
         return unit in ('mg', '毫克', 'g', '克')
     return unit in ('g', '克')
 
 
 def _parse_label_text(text: str) -> tuple[dict, set[str]]:
+    raw_text = text
+    text = text.translate(str.maketrans('（）', '()'))
+    text = re.sub(r'(千焦|千卡|毫克|克)\s*\(\s*(?:kj|kcal|mg|g)\s*\)', r'\1', text, flags=re.I)
     serving = re.search(r'每(?:份|袋|瓶|罐)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(g|克|ml|毫升)', text, re.I)
     has_per100 = bool(re.search(r'(?:每\s*)?100\s*(?:克|g|毫升|ml)', text, re.I))
     has_serving = bool(re.search(r'每(?:份|袋|瓶|罐)', text))
@@ -49,12 +53,13 @@ def _parse_label_text(text: str) -> tuple[dict, set[str]]:
 
     def assign(key, match, raw):
         nonlocal energy_raw
-        value, unit = float(match.group(1)), match.group(2).lower()
+        value = float(match.group(1))
+        unit = (match.group(2) or ('千焦' if key == 'kcal100' else '毫克' if key in ('sodium100', 'calcium100') else '克')).lower()
         if key == 'kcal100':
             energy_raw = raw
             if unit in ('kj', '千焦'):
                 value /= 4.184
-        elif key == 'sodium100' and unit in ('g', '克'):
+        elif key in ('sodium100', 'calcium100') and unit in ('g', '克'):
             value *= 1000
         result[key] = float(round(value * factor)) if key == 'kcal100' else round(value * factor, 2)
         found.add(key)
@@ -71,12 +76,16 @@ def _parse_label_text(text: str) -> tuple[dict, set[str]]:
             match = re.match(r'\s*[:：]?\s*' + _NUMBER_UNIT.pattern, segment, re.I)
             if match and key not in found and _compatible(key, match.group(2)):
                 assign(key, match, line[label.start():label.end()] + match.group(0))
-            elif not segment.strip() and key not in found and line_no + 1 < len(lines):
-                next_line = lines[line_no + 1]
-                match = re.fullmatch(r'\s*' + _NUMBER_UNIT.pattern + r'\s*', next_line, re.I)
-                if match and _compatible(key, match.group(2)):
-                    assign(key, match, line[label.start():label.end()] + ' ' + match.group(0).strip())
-                    consumed_lines.add(line_no + 1)
+            elif key not in found and _LABEL.fullmatch(line.strip()) and line_no + 1 < len(lines):
+                value_line_no = line_no + 1
+                if re.fullmatch(r'\s*(?:(?:NRV|营养素参考值)\s*)?(?:\d+(?:\.\d+)?\s*)?[%％]\s*', lines[value_line_no], re.I):
+                    value_line_no += 1
+                if value_line_no < len(lines):
+                    value_line = lines[value_line_no]
+                    match = re.fullmatch(r'\s*(\d+(?:\.\d+)?)\s*(kcal|kj|千卡|千焦|mg|毫克|g|克)?\s*', value_line, re.I)
+                    if match and (not match.group(2) or _compatible(key, match.group(2))):
+                        assign(key, match, line.strip() + ' ' + value_line.strip())
+                        consumed_lines.add(value_line_no)
         if not labels and line_no not in consumed_lines:
             matches = list(_NUMBER_UNIT.finditer(line))
             if len(matches) == 1 and not re.search(r'每(?:份|袋|瓶|罐|\s*100)', line):
@@ -104,7 +113,7 @@ def _parse_label_text(text: str) -> tuple[dict, set[str]]:
     result_dict = {'name_guess': None, 'basis': basis, 'serving_g': serving_g,
             'serving_label': serving.group(0) if serving else '', **result,
             'energy_raw': energy_raw, 'confidence': confidence,
-            'raw_text': text, 'warnings': warnings}
+            'raw_text': raw_text, 'warnings': warnings}
     return result_dict, found
 
 
