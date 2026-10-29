@@ -5,7 +5,6 @@ const nav = document.querySelector('#nav');
 const overlay = document.querySelector('#overlay');
 const notice = document.querySelector('#notice');
 const photoInput = document.querySelector('#photo-input');
-const galleryInput = document.querySelector('#gallery-input');
 const slots = {breakfast:'早餐', lunch:'午餐', dinner:'晚餐', snack:'加餐'};
 const methods = ['蒸','煮','炒','煎','炸','烤','生','其他'];
 const state = {page:'calendar', month:monthKey(new Date()), date:dateKey(new Date()), days:[], targets:{kcal:2100,protein_g:130}, period:7, meal:null, items:[], poll:null, pollCount:0, searchTimer:null, searchSeq:0, replace:null};
@@ -32,7 +31,7 @@ async function api(url, options={}) {
 function run(fn) { Promise.resolve().then(fn).catch(error=>{ if (error.message==='请重新登录') return; showNotice(error.network ? '网络不可用，请检查 Tailscale 连接' : error.message || '操作失败，请稍后再试',()=>run(fn)); }); }
 function json(method, body) { return {method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}; }
 function setPage(page) { clearTimeout(state.poll); state.page=page; overlay.hidden=true; renderNav(); }
-function renderNav() { nav.hidden=state.page==='meal'; nav.innerHTML=`<button data-nav="calendar" class="${state.page==='calendar'||state.page==='day'?'active':''}"><span class="nav-icon">▦</span>日历</button><button data-nav="stats" class="${state.page==='stats'?'active':''}"><span class="nav-icon">▥</span>统计</button><button class="add" data-action="photo" aria-label="拍照">＋</button><button data-nav="settings" class="${state.page==='settings'?'active':''}"><span class="nav-icon">⚙</span>设置</button>`; }
+function renderNav() { nav.hidden=state.page==='meal'; nav.innerHTML=`<button data-nav="calendar" class="${state.page==='calendar'||state.page==='day'?'active':''}"><span class="nav-icon">▦</span>日历</button><button data-nav="stats" class="${state.page==='stats'?'active':''}"><span class="nav-icon">▥</span>统计</button><button class="add" data-action="photo" aria-label="添加一餐（拍照或从相册选择）">＋</button><button data-nav="settings" class="${state.page==='settings'?'active':''}"><span class="nav-icon">⚙</span>设置</button>`; }
 function image(url, cls, alt='餐食照片') { return url ? `<img class="${cls}" src="${esc(url)}" alt="${alt}" loading="lazy">` : `<div class="${cls}" aria-label="暂无照片"></div>`; }
 function loading() { view.innerHTML='<div class="loading">加载中…</div>'; }
 async function calendar() {
@@ -50,7 +49,7 @@ async function dayPage() {
   const meals=await Promise.all(ids.map(id=>api(`/api/meals/${encodeURIComponent(id)}`))); if(state.page!=='day'||state.date!==date)return;
   state.targets=data.targets || state.targets; const target=Number(state.targets.kcal)||0, d=localDate(date);
   const groups=Object.entries(slots).map(([key,label])=>{ const list=meals.filter(m=>(m.slot in slots ? m.slot : 'snack')===key); return list.length?`<section class="section"><h2 class="section-title">${label}</h2>${list.map(m=>`<button class="card meal-card" data-meal="${esc(m.id)}">${image(m.thumb_url,'thumb')}<span class="meal-info"><strong>${kcal(m.totals?.kcal ?? m.est_kcal)} kcal · 蛋白 ${protein(m.totals?.protein ?? m.est_protein)} g</strong><small>${localTime(m.eaten_at)}${m.status==='pending'?' · 识别中':m.status==='failed'?' · 识别失败':''}</small></span><span class="muted">›</span></button>`).join('')}</section>`:''; }).join('');
-  view.innerHTML=`<div class="row"><button class="icon-button" data-nav="calendar" aria-label="返回日历">‹</button><h1>${d.getMonth()+1}月${d.getDate()}日</h1></div><div class="card section"><div class="row between"><strong>${kcal(day?.kcal)} <span class="muted small">/ ${kcal(target)} kcal</span></strong><span class="small muted">今日摄入</span></div><div class="progress"><span style="width:${target?Math.min(100,(Number(day?.kcal)||0)/target*100):0}%"></span></div><p class="sub">蛋白 ${protein(day?.protein)} / ${protein(state.targets.protein_g)} g</p></div>${groups || '<div class="empty-state"><div class="empty-icon">◌</div><p>今天还没有记录</p><button class="primary" data-action="photo">拍照记录</button><p class="sub" id="drop-hint" hidden>把照片拖到这里</p></div>'}`;
+  view.innerHTML=`<div class="row"><button class="icon-button" data-nav="calendar" aria-label="返回日历">‹</button><h1>${d.getMonth()+1}月${d.getDate()}日</h1></div><div class="card section"><div class="row between"><strong>${kcal(day?.kcal)} <span class="muted small">/ ${kcal(target)} kcal</span></strong><span class="small muted">今日摄入</span></div><div class="progress"><span style="width:${target?Math.min(100,(Number(day?.kcal)||0)/target*100):0}%"></span></div><p class="sub">蛋白 ${protein(day?.protein)} / ${protein(state.targets.protein_g)} g</p></div>${groups || '<div class="empty-state"><div class="empty-icon">◌</div><p>今天还没有记录</p><button class="primary" data-action="photo">添加这一餐</button><p class="sub" id="drop-hint" hidden>把照片拖到这里</p></div>'}`;
   const hint=view.querySelector('#drop-hint'); if(hint) hint.hidden=window.innerWidth<=640;
 }
 function normalizeItem(i) { const grams=Number(i.grams)||0; return {...i,grams,baseGrams:grams,baseKcal:Number(i.kcal)||0,baseProtein:Number(i.protein)||0,baseFat:Number(i.fat)||0,baseCarb:Number(i.carb)||0}; }
@@ -104,8 +103,7 @@ document.addEventListener('click', event=>{
   if(button.dataset.remove!==undefined) { state.items.splice(Number(button.dataset.remove),1); renderMeal(); return; }
   if(button.dataset.foodIndex!==undefined) { const f=overlay.querySelector('#food-results')?.foods?.[Number(button.dataset.foodIndex)]; if(f)run(()=>chooseFood(f)); return; }
   const action=button.dataset.action;
-  if(action==='photo') sheet('<div class="stack"><button class="secondary" data-action="camera">拍照</button><button class="secondary" data-action="gallery">从相册选</button><button class="secondary" data-action="close-sheet">取消</button></div>');
-  else if(action==='camera'||action==='gallery') { const input=action==='camera'?photoInput:galleryInput; overlay.hidden=true; input.value=''; input.click(); }
+  if(action==='photo') { photoInput.value=''; photoInput.click(); }
   else if(action==='today') { state.month=monthKey(new Date()); run(calendar); }
   else if(action==='back-day') backToDay();
   else if(action==='close-sheet') { overlay.hidden=true; state.searchSeq++; }
@@ -131,7 +129,7 @@ document.addEventListener('submit',event=>{
   if(form.id==='food-form') run(async()=>{const f=new FormData(form), body={name:String(f.get('name')).trim(),category:String(f.get('category')).trim()}; ['kcal100','protein100','fat100','carb100'].forEach(k=>body[k]=Number(f.get(k))); if(!body.name||!body.category){showNotice('请填写名称和分类');return;} const created=await api('/api/foods',json('POST',body)); let food=created?.id!=null?{...body,...created}:null; if(!food){const found=await api(`/api/foods/search?q=${encodeURIComponent(body.name)}&limit=20`); food=(found.items||[]).find(i=>i.name===body.name);} if(!food){showNotice('食物已创建，请搜索后加入');foodSheet(state.replace);return;} await chooseFood(food);});
 });
 function uploadFile(file) { if(!file)return; const date=state.page==='day'?state.date:dateKey(new Date()), now=new Date(), time=`${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`; const form=new FormData(); form.append('photo',file); form.append('eaten_at',`${date}T${time}`); run(async()=>{showNotice('正在上传照片…'); const result=await api('/api/meals',{method:'POST',body:form}); state.date=date; await openMeal(result.id);}); }
-[photoInput,galleryInput].forEach(input=>input.addEventListener('change',()=>uploadFile(input.files[0])));
+photoInput.addEventListener('change',()=>{ const file=photoInput.files[0]; uploadFile(file); photoInput.value=''; });
 view.addEventListener('dragover',event=>{if(state.page==='day' && window.innerWidth>640 && event.target.closest('.empty-state')){event.preventDefault();}});
 view.addEventListener('drop',event=>{if(state.page==='day' && window.innerWidth>640 && event.target.closest('.empty-state')){event.preventDefault();uploadFile(event.dataTransfer.files[0]);}});
 let touchStartX=0, touchStartY=0;
