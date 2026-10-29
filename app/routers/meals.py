@@ -1,43 +1,356 @@
-"""餐食与媒体路由占位。"""
+"""餐食上传、识别、编辑、软删与媒体路由。"""
 
-from fastapi import APIRouter
+import json
+import os
+from datetime import datetime
+from pathlib import Path
+from typing import Any
 
-from app.schemas import MealOut, MealPatch
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+
+from app import db
+from app.auth import require_user
+from app.schemas import ItemOut, MealOut, MealPatch
+from app.services import nutrition, storage, vision
+
 
 router = APIRouter(tags=["餐食"])
+SLOTS = {"breakfast", "lunch", "dinner", "snack"}
+MEDIA_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".heic"}
+
+
+class MealItemResponse(ItemOut):
+    matched: bool
+
+
+class MealResponse(MealOut):
+    photo_url: str | None = None
+    thumb_url: str | None = None
+    totals: dict[str, float]
+    items: list[MealItemResponse]
+
+
+def _parse_datetime(value: str | None) -> datetime:
+    if not value:
+        return datetime.now()
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="eaten_at 必须是 ISO8601 时间") from exc
+
+
+def _slot_for(when: datetime, slot: str | None) -> str:
+    if slot is not None:
+        if slot not in SLOTS:
+            raise HTTPException(status_code=422, detail="slot 必须是 breakfast/lunch/dinner/snack")
+        return slot
+    current = when.timetz().replace(tzinfo=None)
+    if current >= datetime.strptime("05:00", "%H:%M").time() and current < datetime.strptime("10:30", "%H:%M").time():
+        return "breakfast"
+    if current < datetime.strptime("15:00", "%H:%M").time():
+        return "lunch"
+    if current < datetime.strptime("21:30", "%H:%M").time():
+        return "dinner"
+    return "snack"
+
+
+def _number(value: Any, default: float = 0.0) -> float:
+    try:
+        return float(value) if value is not None else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _meal_dict(row: Any, item_rows: list[Any]) -> dict[str, Any]:
+    items = [dict(item) for item in item_rows]
+    for item in items:
+        item["matched"] = item["food_id"] is not None
+        item["name"] = item["name_norm"]
+    summary = {
+        "kcal": sum(_number(item["kcal"]) for item in items),
+        "protein": sum(_number(item["protein"]) for item in items),
+        "fat": sum(_number(item["fat"]) for item in items),
+        "carb": sum(_number(item["carb"]) for item in items),
+    }
+    return {
+        "id": row["id"],
+        "status": row["status"],
+        "eaten_at": row["eaten_at"],
+        "slot": row["slot"],
+        "photo_key": row["photo_key"],
+        "thumb_key": row["thumb_key"],
+        "photo_url": "/api/media/" + str(row["photo_key"]).lstrip("/") if row["photo_key"] else None,
+        "thumb_url": "/api/media/" + str(row["thumb_key"]).lstrip("/") if row["thumb_key"] else None,
+        "note": row["note"] or "",
+        "est_kcal": row["est_kcal"],
+        "est_kcal_low": row["est_kcal_low"],
+        "est_kcal_high": row["est_kcal_high"],
+        "est_protein": row["est_protein"],
+        "items": items,
+        "summary": summary,
+        "totals": summary,
+    }
+
+
+def _get_active_meal(conn: Any, meal_id: int) -> Any:
+    row = conn.execute("SELECT * FROM meals WHERE id=? AND deleted_at IS NULL", (meal_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="餐食不存在")
+    return row
+
+
+def _process_meal(meal_id: int, photo_key: str) -> None:
+    """后台执行视觉估计、营养换算并持久化结果。"""
+    conn = db.connect()
+    try:
+        try:
+            raw = vision.estimate(storage.photo_path(photo_key))
+            if isinstance(raw, str):
+                raw = json.loads(raw)
+            raw = raw if isinstance(raw, dict) else {"items": raw}
+            estimated_items = raw.get("items", [])
+            computed = nutrition.compute_items(conn, estimated_items)
+            if isinstance(computed, dict):
+                computed_items = computed.get("items", [])
+            else:
+                computed_items = computed if isinstance(computed, list) else []
+            total_kcal = _number(
+                computed.get("kcal_total") if isinstance(computed, dict) else None,
+                sum(_number(item.get("kcal")) for item in computed_items),
+            )
+            total_protein = _number(
+                computed.get("protein") if isinstance(computed, dict) else None,
+                sum(_number(item.get("protein")) for item in computed_items),
+            )
+            low = _number(
+                computed.get("kcal_low") if isinstance(computed, dict) else raw.get("kcal_low"),
+                total_kcal * 0.85,
+            )
+            high = _number(
+                computed.get("kcal_high") if isinstance(computed, dict) else raw.get("kcal_high"),
+                total_kcal * 1.15,
+            )
+            with conn:
+                conn.execute("DELETE FROM items WHERE meal_id=?", (meal_id,))
+                for item in computed_items:
+                    name_raw = str(item.get("name_raw") or item.get("name") or "未命名")
+                    name_norm = str(item.get("name_norm") or item.get("name") or name_raw)
+                    conn.execute(
+                        """INSERT INTO items
+                        (meal_id, food_id, name_raw, name_norm, grams, method, kcal,
+                         protein, fat, carb, is_oil, confidence, user_edited)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)""",
+                        (
+                            meal_id,
+                            item.get("food_id"),
+                            name_raw,
+                            name_norm,
+                            _number(item.get("grams")),
+                            str(item.get("method") or ""),
+                            _number(item.get("kcal")),
+                            _number(item.get("protein")),
+                            _number(item.get("fat")),
+                            _number(item.get("carb")),
+                            int(bool(item.get("is_oil", False))),
+                            _number(item.get("confidence")),
+                        ),
+                    )
+                conn.execute(
+                    """UPDATE meals SET est_kcal=?, est_kcal_low=?, est_kcal_high=?,
+                       est_protein=?, vlm_raw=?, status='ready' WHERE id=?""",
+                    (total_kcal, low, high, total_protein, json.dumps(raw, ensure_ascii=False), meal_id),
+                )
+        except Exception as exc:
+            with conn:
+                conn.execute(
+                    "UPDATE meals SET status='failed', vlm_raw=? WHERE id=?",
+                    (json.dumps({"error": str(exc)}, ensure_ascii=False), meal_id),
+                )
+    finally:
+        conn.close()
 
 
 @router.post("/api/meals")
-async def create_meal() -> dict[str, str]:
-    """创建餐食占位接口。"""
-    raise NotImplementedError
+async def create_meal(
+    background_tasks: BackgroundTasks,
+    photo: UploadFile = File(...),
+    eaten_at: str | None = Form(None),
+    slot: str | None = Form(None),
+) -> dict[str, Any]:
+    """保存上传图片并异步创建餐食识别任务。"""
+    when = _parse_datetime(eaten_at)
+    selected_slot = _slot_for(when, slot)
+    data = await photo.read()
+    photo_key, thumb_key = storage.save_upload(data, when)
+    conn = db.connect()
+    try:
+        with conn:
+            cursor = conn.execute(
+                """INSERT INTO meals (eaten_at, slot, photo_key, thumb_key, status)
+                   VALUES (?, ?, ?, ?, 'pending')""",
+                (when.isoformat(), selected_slot, photo_key, thumb_key),
+            )
+            meal_id = cursor.lastrowid
+    finally:
+        conn.close()
+    background_tasks.add_task(_process_meal, meal_id, photo_key)
+    return {"id": meal_id, "status": "pending"}
 
 
 @router.get("/api/meals")
-async def list_meals() -> list[MealOut]:
-    """获取餐食列表占位接口。"""
-    raise NotImplementedError
+async def list_meals() -> list[MealResponse]:
+    conn = db.connect()
+    try:
+        rows = conn.execute("SELECT * FROM meals WHERE deleted_at IS NULL ORDER BY eaten_at DESC").fetchall()
+        return [
+            _meal_dict(row, conn.execute("SELECT * FROM items WHERE meal_id=? ORDER BY id", (row["id"],)).fetchall())
+            for row in rows
+        ]
+    finally:
+        conn.close()
 
 
 @router.get("/api/meals/{meal_id}")
-async def get_meal(meal_id: int) -> MealOut:
-    """获取单条餐食占位接口。"""
-    raise NotImplementedError
+async def get_meal(meal_id: int) -> MealResponse:
+    conn = db.connect()
+    try:
+        row = _get_active_meal(conn, meal_id)
+        item_rows = conn.execute("SELECT * FROM items WHERE meal_id=? ORDER BY id", (meal_id,)).fetchall()
+        return _meal_dict(row, item_rows)
+    finally:
+        conn.close()
+
+
+@router.post("/api/meals/{meal_id}/retry", status_code=202, dependencies=[Depends(require_user)])
+async def retry_meal(meal_id: int, background_tasks: BackgroundTasks) -> dict[str, Any]:
+    conn = db.connect()
+    try:
+        with conn:
+            row = _get_active_meal(conn, meal_id)
+            photo_key = row["photo_key"]
+            if not photo_key:
+                raise HTTPException(status_code=409, detail="没有原图，无法重试")
+            updated = conn.execute(
+                "UPDATE meals SET status='pending', vlm_raw=NULL "
+                "WHERE id=? AND deleted_at IS NULL AND status != 'pending'",
+                (meal_id,),
+            )
+            if updated.rowcount == 0:
+                raise HTTPException(status_code=409, detail="正在识别中")
+    finally:
+        conn.close()
+    background_tasks.add_task(_process_meal, meal_id, photo_key)
+    return {"id": meal_id, "status": "pending"}
 
 
 @router.patch("/api/meals/{meal_id}")
-async def patch_meal(meal_id: int, payload: MealPatch) -> MealOut:
-    """修改餐食占位接口。"""
-    raise NotImplementedError
+async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
+    conn = db.connect()
+    try:
+        row = _get_active_meal(conn, meal_id)
+        values = payload.model_dump(exclude_unset=True)
+        when = payload.eaten_at or datetime.fromisoformat(row["eaten_at"])
+        selected_slot = _slot_for(when, payload.slot) if payload.slot is not None else row["slot"]
+        note = payload.note if "note" in values and payload.note is not None else ("" if "note" in values else row["note"])
+        replacement = []
+        if payload.items is not None:
+            for item in payload.items:
+                raw = item.model_dump()
+                food_id = raw.get("food_id")
+                food = conn.execute("SELECT * FROM foods WHERE id=?", (food_id,)).fetchone() if food_id else None
+                grams = _number(raw.get("grams"))
+                if food is not None:
+                    name_raw = str(raw.get("name_raw") or raw.get("name") or food["name"])
+                    name_norm = food["name"]
+                    kcal = grams * _number(food["kcal100"]) / 100
+                    protein = grams * _number(food["protein100"]) / 100
+                    fat = grams * _number(food["fat100"]) / 100
+                    carb = grams * _number(food["carb100"]) / 100
+                else:
+                    food_id = None
+                    name_raw = str(raw.get("name_raw") or raw.get("name") or "未命名")
+                    name_norm = str(raw.get("name_norm") or name_raw)
+                    kcal = _number(raw.get("kcal"))
+                    protein = _number(raw.get("protein"))
+                    fat = _number(raw.get("fat"))
+                    carb = _number(raw.get("carb"))
+                replacement.append(
+                    (
+                        food_id,
+                        name_raw,
+                        name_norm,
+                        grams,
+                        str(raw.get("method") or ""),
+                        kcal,
+                        protein,
+                        fat,
+                        carb,
+                        _number(raw.get("confidence")),
+                        int(bool(raw.get("is_oil", False))),
+                    )
+                )
+            with conn:
+                conn.execute("DELETE FROM items WHERE meal_id=?", (meal_id,))
+                conn.executemany(
+                    """INSERT INTO items
+                    (meal_id, food_id, name_raw, name_norm, grams, method, kcal, protein,
+                     fat, carb, confidence, is_oil, user_edited)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+                    [(meal_id, *item) for item in replacement],
+                )
+        item_rows = conn.execute("SELECT * FROM items WHERE meal_id=? ORDER BY id", (meal_id,)).fetchall()
+        total_kcal = sum(_number(item["kcal"]) for item in item_rows)
+        total_protein = sum(_number(item["protein"]) for item in item_rows)
+        with conn:
+            conn.execute(
+                """UPDATE meals SET eaten_at=?, slot=?, note=?, est_kcal=?, est_kcal_low=?,
+                   est_kcal_high=?, est_protein=?, status='confirmed' WHERE id=?""",
+                (when.isoformat(), selected_slot, note, total_kcal, total_kcal * 0.85,
+                 total_kcal * 1.15, total_protein, meal_id),
+            )
+        row = conn.execute("SELECT * FROM meals WHERE id=?", (meal_id,)).fetchone()
+        item_rows = conn.execute("SELECT * FROM items WHERE meal_id=? ORDER BY id", (meal_id,)).fetchall()
+        return _meal_dict(row, item_rows)
+    finally:
+        conn.close()
 
 
 @router.delete("/api/meals/{meal_id}")
 async def delete_meal(meal_id: int) -> dict[str, bool]:
-    """删除餐食占位接口。"""
-    raise NotImplementedError
+    conn = db.connect()
+    try:
+        _get_active_meal(conn, meal_id)
+        with conn:
+            conn.execute("UPDATE meals SET deleted_at=datetime('now','localtime') WHERE id=?", (meal_id,))
+        return {"deleted": True}
+    finally:
+        conn.close()
 
 
 @router.get("/api/media/{path:path}")
-async def get_media(path: str) -> object:
-    """获取媒体占位接口。"""
-    raise NotImplementedError
+async def get_media(path: str) -> FileResponse:
+    """安全返回照片文件，并限制为登录用户可访问。"""
+    relative = Path(path)
+    if relative.is_absolute() or relative.suffix.lower() not in MEDIA_EXTENSIONS:
+        raise HTTPException(status_code=404, detail="媒体不存在")
+    root = (storage.DATA_DIR / "photos").resolve()
+    candidate = (root / relative).resolve()
+    root_text = str(root)
+    candidate_text = str(candidate)
+    if not (candidate_text == root_text or candidate_text.startswith(root_text + os.sep)):
+        raise HTTPException(status_code=404, detail="媒体不存在")
+    if not candidate.is_file():
+        raise HTTPException(status_code=404, detail="媒体不存在")
+    media_types = {
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".webp": "image/webp",
+        ".heic": "image/heic",
+    }
+    return FileResponse(
+        candidate,
+        media_type=media_types[candidate.suffix.lower()],
+        headers={"Cache-Control": "private, max-age=86400"},
+    )

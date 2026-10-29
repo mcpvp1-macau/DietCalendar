@@ -1,0 +1,75 @@
+"""数据库初始化与食物种子数据检查。"""
+
+import csv
+from collections import Counter
+from pathlib import Path
+
+from app import db
+
+
+ALCOHOL = {"啤酒", "红葡萄酒", "白葡萄酒", "白酒"}
+CATEGORIES = {
+    "主食/谷物": 30, "蛋白类": 40, "蔬菜": 40, "水果": 25,
+    "乳制品/豆奶": 25, "中餐菜品": 80, "饮品/零食": 40, "油/调味": 20,
+}
+
+
+def test_init_and_seed(tmp_path, monkeypatch):
+    """临时数据库创建完整结构，重复初始化不会重复导入。"""
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "dietcal.db")
+    db.init_db()
+    db.init_db()
+    conn = db.connect()
+    try:
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert {"foods", "meals", "items", "aliases", "targets", "settings"} <= tables
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+        meal_columns = {
+            row[1] for row in conn.execute("PRAGMA table_info(meals)")
+        }
+        assert "deleted_at" in meal_columns
+        assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+        assert conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        foods = conn.execute("SELECT * FROM foods").fetchall()
+        assert len(foods) == 300
+        assert len({food["name"] for food in foods}) == 300
+        assert Counter(food["category"] for food in foods) == CATEGORIES
+        for food in foods:
+            if food["name"] not in ALCOHOL:
+                energy = 4 * food["protein100"] + 9 * food["fat100"] + 4 * food["carb100"]
+                assert abs(energy - food["kcal100"]) <= 0.15 * food["kcal100"] + 1e-9
+    finally:
+        conn.close()
+
+
+def test_seed_csv_format():
+    """种子文件的列和单元格满足导入约定。"""
+    path = Path(db.__file__).parent / "seed" / "foods.csv"
+    with path.open(encoding="utf-8", newline="") as file:
+        rows = list(csv.reader(file))
+    header, rows = rows[0], rows[1:]
+    assert header == ["name", "alias", "category", "kcal100", "protein100", "fat100", "carb100", "fiber100", "default_g", "source"]
+    assert len(rows) == 300
+    assert all(len(row) == 10 for row in rows)
+    names = [row[0] for row in rows]
+    assert all(name != "" for name in names)
+    assert len(set(names)) == len(names)
+    assert all(row[1] != "0" for row in rows)
+    for row in rows:
+        for index in (3, 4, 5, 6):
+            float(row[index])
+
+
+if __name__ == "__main__":
+    import tempfile
+
+    import pytest
+
+    with tempfile.TemporaryDirectory() as directory:
+        monkeypatch = pytest.MonkeyPatch()
+        try:
+            test_init_and_seed(Path(directory), monkeypatch)
+        finally:
+            monkeypatch.undo()
+    test_seed_csv_format()

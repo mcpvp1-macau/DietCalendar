@@ -1,14 +1,64 @@
-"""照片存储服务占位。"""
+"""照片上传、转码与本地存储。"""
 
+import os
+import uuid
+from datetime import datetime
 from pathlib import Path
-from typing import BinaryIO
+
+from app.services import images
 
 
-def save_photo(file: BinaryIO, filename: str) -> tuple[str, str]:
-    """保存原图并返回原图与缩略图键。"""
-    raise NotImplementedError
+class StorageError(ValueError):
+    """上传文件不符合存储约束。"""
+
+
+DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".heic", ".png", ".webp"}
+
+
+def _detect_extension(data: bytes) -> str:
+    """按文件签名识别允许的图片类型。"""
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    if len(data) >= 12 and data[4:8] == b"ftyp":
+        brand = data[8:12].lower()
+        compatible = [data[pos : pos + 4].lower() for pos in range(16, len(data) - 3, 4)]
+        if brand in {b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1"} or any(
+            item in {b"heic", b"heix", b"hevc", b"hevx"} for item in compatible
+        ):
+            return ".heic"
+    raise StorageError("仅支持 JPG、HEIC、PNG、WEBP 图片")
+
+
+def save_upload(data: bytes, when: datetime) -> tuple[str, str]:
+    """保存原始上传并生成展示图和缩略图，返回图片键和缩略图键。"""
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise StorageError("图片不能大于 20 MB")
+    extension = _detect_extension(data)
+    day = when.strftime("%Y/%m/%d")
+    stem = uuid.uuid4().hex
+    directory = DATA_DIR / "photos" / day
+    directory.mkdir(parents=True, exist_ok=True)
+
+    original = directory / f"{stem}_orig{extension}"
+    display = directory / f"{stem}.jpg"
+    thumb = directory / f"{stem}_t.jpg"
+    original.write_bytes(data)
+    images.to_jpeg(original, display, max_side=1024)
+    images.thumbnail(display, thumb, max_side=400)
+    return f"{day}/{stem}.jpg", f"{day}/{stem}_t.jpg"
 
 
 def photo_path(key: str) -> Path:
-    """根据照片键返回本地路径。"""
-    raise NotImplementedError
+    """根据照片键返回展示图路径。"""
+    return DATA_DIR / "photos" / Path(key)
+
+
+def media_url(key: str) -> str:
+    """返回需要登录后访问的媒体 URL。"""
+    return "/api/media/" + key.lstrip("/")

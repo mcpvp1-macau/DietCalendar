@@ -1,0 +1,114 @@
+"""日历、统计、食物搜索与 CSV 导出接口测试。"""
+
+import csv
+import io
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import db
+from app.config import settings
+from app.main import app
+
+
+def _insert_fixture_data() -> None:
+    conn = db.connect()
+    try:
+        with conn:
+            conn.execute(
+                "INSERT INTO targets (effective_from, kcal, protein_g, carb_g, fat_g) VALUES (?, ?, ?, ?, ?)",
+                ("2026-10-29", 2100, 130, 262, 70),
+            )
+            meals = [
+                ("2026-10-27T08:00:00", "breakfast", 1000, 50, "2026/10/27/a_t.jpg"),
+                ("2026-10-27T12:00:00", "lunch", 500, 50, None),
+                ("2026-10-28T19:00:00", "dinner", 2100, 130, "2026/10/28/c_t.jpg"),
+            ]
+            for eaten_at, slot, kcal, protein, thumb_key in meals:
+                cursor = conn.execute(
+                    """INSERT INTO meals (eaten_at, slot, thumb_key, status, est_kcal, est_protein)
+                       VALUES (?, ?, ?, 'confirmed', ?, ?)""",
+                    (eaten_at, slot, thumb_key, kcal, protein),
+                )
+                meal_id = cursor.lastrowid
+                conn.execute(
+                    """INSERT INTO items
+                       (meal_id, name_raw, name_norm, grams, kcal, protein, fat, carb, confidence, user_edited)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (meal_id, "鸡胸肉", "鸡胸肉", 100, kcal, protein, 10, 100, 0.9, 0),
+                )
+    finally:
+        conn.close()
+
+
+def test_calendar_stats_export_and_food_search(tmp_path, monkeypatch):
+    """两天有记录、一天无记录时各接口返回完整且正确的结构。"""
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "dietcal.db")
+    monkeypatch.setattr(settings, "app_secret", "test-app-secret")
+    monkeypatch.setattr(settings, "passcode", "test-passcode")
+
+    with TestClient(app) as client:
+        login = client.post("/login", data={"passcode": "test-passcode"}, follow_redirects=False)
+        assert login.status_code == 303
+        _insert_fixture_data()
+
+        calendar = client.get("/api/calendar?month=2026-10")
+        assert calendar.status_code == 200
+        calendar_body = calendar.json()
+        assert [day["date"] for day in calendar_body["days"]] == ["2026-10-27", "2026-10-28"]
+        assert calendar_body["days"][0]["kcal"] == pytest.approx(1500)
+        assert calendar_body["days"][0]["count"] == 2
+        assert calendar_body["days"][0]["thumb_url"] == "/api/media/2026/10/27/a_t.jpg"
+        assert calendar_body["logged_days"] == 2
+
+        stats = client.get("/api/stats?from=2026-10-27&to=2026-10-29")
+        assert stats.status_code == 200
+        stats_body = stats.json()
+        assert stats_body["logged_days"] == 2
+        assert stats_body["avg_kcal"] == pytest.approx(1800)
+        assert stats_body["on_target_days"] == 1
+        assert stats_body["protein_hit_days"] == 1
+        assert stats_body["series"][-1] == {"date": "2026-10-29", "kcal": None, "protein": None}
+
+        exported = client.get("/api/export.csv")
+        assert exported.status_code == 200
+        assert exported.content.startswith(b"\xef\xbb\xbf")
+        rows = list(csv.reader(io.StringIO(exported.content.decode("utf-8-sig"))))
+        assert len(rows) == 4
+        assert rows[0] == [
+            "日期", "时间", "餐段", "食物", "克数", "热量kcal", "蛋白g",
+            "脂肪g", "碳水g", "识别名", "置信度", "是否手工修改",
+        ]
+
+        search = client.get("/api/foods/search", params={"q": "鸡", "limit": 20})
+        assert search.status_code == 200
+        assert search.json()["items"]
+        assert client.get("/api/foods/search", params={"q": ""}).json() == {"items": []}
+
+        created = client.post(
+            "/api/foods",
+            json={
+                "name": "测试酸奶",
+                "category": "乳制品/豆奶",
+                "kcal100": 60,
+                "protein100": 3,
+                "fat100": 2,
+                "carb100": 8,
+            },
+        )
+        assert created.status_code == 201
+        assert client.post(
+            "/api/foods",
+            json={
+                "name": "测试酸奶",
+                "category": "乳制品/豆奶",
+                "kcal100": 60,
+                "protein100": 3,
+                "fat100": 2,
+                "carb100": 8,
+            },
+        ).status_code == 409
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__]))

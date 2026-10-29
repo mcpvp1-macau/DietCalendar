@@ -1,0 +1,128 @@
+"""T2 登录、上传与餐次接口冒烟测试。"""
+
+from io import BytesIO
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from app import db
+from app.config import settings
+from app.main import app
+from app.services import images, storage, vision
+
+
+def _test_to_jpeg(src: Path, dst: Path, max_side: int = 1024) -> Path:
+    with Image.open(src) as image:
+        image = image.convert("RGB")
+        image.thumbnail((max_side, max_side))
+        image.save(dst, format="JPEG", quality=90)
+    return dst
+
+
+def _test_thumbnail(src: Path, dst: Path, max_side: int = 400) -> Path:
+    return _test_to_jpeg(src, dst, max_side=max_side)
+
+
+def test_login_upload_ready_and_soft_delete(tmp_path, monkeypatch):
+    """登录后上传图片，轮询到 ready，最后软删并隐藏餐次。"""
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "dietcal.db")
+    monkeypatch.setattr(storage, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(settings, "app_secret", "test-app-secret")
+    monkeypatch.setattr(settings, "passcode", "test-passcode")
+    monkeypatch.setattr(images, "to_jpeg", _test_to_jpeg)
+    monkeypatch.setattr(images, "thumbnail", _test_thumbnail)
+    monkeypatch.setattr(
+        vision,
+        "estimate",
+        lambda _: {"items": [{"name": "米饭", "grams": 100, "method": "蒸", "confidence": 0.9}]},
+    )
+
+    with TestClient(app) as client:
+        assert client.get("/api/calendar").status_code == 401
+        login = client.post("/login", data={"passcode": "test-passcode"}, follow_redirects=False)
+        assert login.status_code == 303
+        health = client.get("/healthz")
+        assert health.status_code == 200
+        assert health.json()["ok"] is True
+        assert health.json()["db"] is True
+
+        image = Image.new("RGB", (50, 50), (240, 120, 80))
+        buffer = BytesIO()
+        image.save(buffer, format="JPEG")
+        upload = client.post(
+            "/api/meals",
+            files={"photo": ("meal.jpg", buffer.getvalue(), "image/jpeg")},
+        )
+        assert upload.status_code == 200
+        created = upload.json()
+        assert created["status"] == "pending"
+
+        meal = client.get(f"/api/meals/{created['id']}")
+        assert meal.status_code == 200
+        body = meal.json()
+        assert body["status"] == "ready"
+        assert len(body["items"]) == 1
+        assert body["items"][0]["grams"] == pytest.approx(100)
+        assert body["items"][0]["kcal"] == pytest.approx(115, abs=0.01)
+        assert body["photo_url"] == "/api/media/" + body["photo_key"].lstrip("/")
+        assert body["thumb_url"] == "/api/media/" + body["thumb_key"].lstrip("/")
+        assert body["totals"] == body["summary"]
+        assert body["items"][0]["name"] == body["items"][0]["name_norm"]
+        assert body["items"][0]["matched"] is (body["items"][0]["food_id"] is not None)
+        assert client.get("/api/meals").json()[0] == body
+
+        assert client.delete(f"/api/meals/{created['id']}").status_code == 200
+        assert client.get(f"/api/meals/{created['id']}").status_code == 404
+
+
+def test_retry_failed_recognition(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "dietcal.db")
+    monkeypatch.setattr(storage, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(settings, "app_secret", "test-app-secret")
+    monkeypatch.setattr(settings, "passcode", "test-passcode")
+    monkeypatch.setattr(images, "to_jpeg", _test_to_jpeg)
+    monkeypatch.setattr(images, "thumbnail", _test_thumbnail)
+
+    def fail_estimate(_):
+        raise vision.VisionError("识别失败")
+
+    monkeypatch.setattr(vision, "estimate", fail_estimate)
+    with TestClient(app) as client:
+        assert client.post("/api/meals/1/retry").status_code == 401
+        client.post("/login", data={"passcode": "test-passcode"}, follow_redirects=False)
+        image = Image.new("RGB", (50, 50))
+        buffer = BytesIO()
+        image.save(buffer, format="JPEG")
+        upload = client.post("/api/meals", files={"photo": ("meal.jpg", buffer.getvalue(), "image/jpeg")})
+        meal_id = upload.json()["id"]
+        assert client.get(f"/api/meals/{meal_id}").json()["status"] == "failed"
+
+        monkeypatch.setattr(vision, "estimate", lambda _: {"items": [{"name": "米饭", "grams": 100}]})
+        retry = client.post(f"/api/meals/{meal_id}/retry")
+        assert retry.status_code == 202
+        assert retry.json() == {"id": meal_id, "status": "pending"}
+        assert client.get(f"/api/meals/{meal_id}").json()["status"] == "ready"
+
+        conn = db.connect()
+        try:
+            with conn:
+                conn.execute("UPDATE meals SET status='pending' WHERE id=?", (meal_id,))
+            pending = client.post(f"/api/meals/{meal_id}/retry")
+            assert pending.status_code == 409
+            assert pending.json()["detail"] == "正在识别中"
+            with conn:
+                conn.execute("UPDATE meals SET photo_key=NULL, status='failed' WHERE id=?", (meal_id,))
+            no_photo = client.post(f"/api/meals/{meal_id}/retry")
+            assert no_photo.status_code == 409
+            assert no_photo.json()["detail"] == "没有原图，无法重试"
+        finally:
+            conn.close()
+        assert client.delete(f"/api/meals/{meal_id}").status_code == 200
+        assert client.post(f"/api/meals/{meal_id}/retry").status_code == 404
+        assert client.post("/api/meals/999999/retry").status_code == 404
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__]))

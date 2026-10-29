@@ -1,13 +1,106 @@
-"""数据库连接与初始化占位。"""
+"""数据库连接、结构与食物种子数据。"""
 
-SCHEMA = """-- 下一轮填写 SQLite 建表语句。"""
+import csv
+import os
+import sqlite3
+from pathlib import Path
 
 
-def get_conn() -> object:
-    """获取数据库连接。"""
-    raise NotImplementedError
+def _db_path() -> Path:
+    """确定数据库路径，默认目录不可写时使用本地目录。"""
+    configured = os.environ.get("DATA_DIR")
+    directory = Path(configured or "/data")
+    if not configured:
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            if not os.access(str(directory), os.W_OK):
+                directory = Path("./data")
+        except OSError:
+            directory = Path("./data")
+    return directory / "dietcal.db"
+
+
+DB_PATH = _db_path()
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS foods (
+ id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, alias TEXT DEFAULT '',
+ category TEXT NOT NULL, kcal100 REAL NOT NULL, protein100 REAL NOT NULL,
+ fat100 REAL NOT NULL, carb100 REAL NOT NULL, fiber100 REAL DEFAULT 0,
+ default_g INTEGER DEFAULT 100, source TEXT NOT NULL, verified INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS meals (
+ id INTEGER PRIMARY KEY, eaten_at TEXT NOT NULL,
+ slot TEXT CHECK(slot IN ('breakfast','lunch','dinner','snack')),
+ photo_key TEXT, thumb_key TEXT, note TEXT DEFAULT '',
+ status TEXT DEFAULT 'pending' CHECK(status IN ('pending','ready','failed','confirmed')),
+ est_kcal REAL, est_kcal_low REAL, est_kcal_high REAL, est_protein REAL,
+ vlm_raw TEXT, deleted_at TEXT DEFAULT NULL,
+ created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE TABLE IF NOT EXISTS items (
+ id INTEGER PRIMARY KEY, meal_id INTEGER REFERENCES meals(id) ON DELETE CASCADE,
+ food_id INTEGER REFERENCES foods(id), name_raw TEXT NOT NULL, name_norm TEXT NOT NULL,
+ grams REAL NOT NULL, method TEXT DEFAULT '', kcal REAL NOT NULL, protein REAL NOT NULL,
+ fat REAL NOT NULL, carb REAL NOT NULL, is_oil INTEGER DEFAULT 0,
+ confidence REAL DEFAULT 0, user_edited INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS aliases (
+ id INTEGER PRIMARY KEY, raw_name TEXT UNIQUE NOT NULL,
+ food_id INTEGER REFERENCES foods(id) ON DELETE CASCADE, hits INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS targets (
+ id INTEGER PRIMARY KEY, effective_from TEXT UNIQUE NOT NULL,
+ kcal REAL NOT NULL, protein_g REAL NOT NULL, carb_g REAL NOT NULL, fat_g REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE INDEX IF NOT EXISTS idx_meals_eaten_at ON meals(eaten_at);
+CREATE INDEX IF NOT EXISTS idx_items_meal_id ON items(meal_id);
+CREATE INDEX IF NOT EXISTS idx_foods_name ON foods(name);
+CREATE INDEX IF NOT EXISTS idx_foods_category ON foods(category);
+"""
+
+
+def connect() -> sqlite3.Connection:
+    """连接数据库并启用并发和外键设置。"""
+    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(DB_PATH), timeout=5)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=5000")
+    return conn
+
+
+def get_conn() -> sqlite3.Connection:
+    """兼容现有调用，获取数据库连接。"""
+    return connect()
+
+
+def load_seed_foods(conn: sqlite3.Connection) -> None:
+    """将食物种子文件导入数据库，跳过已有名称。"""
+    path = Path(__file__).parent / "seed" / "foods.csv"
+    with path.open(encoding="utf-8", newline="") as file:
+        rows = csv.DictReader(file)
+        conn.executemany(
+            """INSERT OR IGNORE INTO foods
+            (name, alias, category, kcal100, protein100, fat100, carb100,
+             fiber100, default_g, source)
+            VALUES (:name, :alias, :category, :kcal100, :protein100, :fat100,
+                    :carb100, :fiber100, :default_g, :source)""", rows)
 
 
 def init_db() -> None:
-    """初始化数据库结构。"""
-    raise NotImplementedError
+    """初始化表结构并在食物表为空时加载种子。"""
+    conn = connect()
+    try:
+        conn.executescript(SCHEMA)
+        with conn:
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(meals)")}
+            if "deleted_at" not in columns:
+                conn.execute("ALTER TABLE meals ADD COLUMN deleted_at TEXT DEFAULT NULL")
+            conn.execute("PRAGMA user_version=2")
+            if conn.execute("SELECT COUNT(*) FROM foods").fetchone()[0] == 0:
+                load_seed_foods(conn)
+    finally:
+        conn.close()

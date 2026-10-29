@@ -1,15 +1,25 @@
-"""接口数据模型占位。"""
+"""接口数据模型。"""
 
 from datetime import date, datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ItemIn(BaseModel):
     """食物条目录入模型。"""
 
-    name: str
+    name: str | None = None
+    name_raw: str | None = None
+    name_norm: str | None = None
     grams: float = 0
+    method: str = ""
+    food_id: int | None = None
+    kcal: float | None = None
+    protein: float | None = None
+    fat: float | None = None
+    carb: float | None = None
+    confidence: float | None = None
+    model_config = ConfigDict(extra="ignore")
 
 
 class ItemOut(ItemIn):
@@ -19,6 +29,9 @@ class ItemOut(ItemIn):
     protein: float = 0
     fat: float = 0
     carb: float = 0
+    id: int | None = None
+    is_oil: int = 0
+    user_edited: int = 0
 
 
 class MealOut(BaseModel):
@@ -27,12 +40,23 @@ class MealOut(BaseModel):
     id: int
     status: str
     eaten_at: datetime | None = None
+    slot: str | None = None
+    photo_key: str | None = None
+    thumb_key: str | None = None
+    note: str = ""
+    est_kcal: float | None = None
+    est_kcal_low: float | None = None
+    est_kcal_high: float | None = None
+    est_protein: float | None = None
     items: list[ItemOut] = []
+    summary: dict[str, float] = Field(default_factory=dict)
 
 
 class MealPatch(BaseModel):
     """餐食修改模型。"""
 
+    eaten_at: datetime | None = None
+    slot: str | None = None
     note: str | None = None
     items: list[ItemIn] | None = None
 
@@ -61,3 +85,62 @@ class StatsOut(BaseModel):
     avg_kcal: float = 0
     protein_avg: float = 0
     target_days: int = 0
+
+
+class FoodCreate(BaseModel):
+    """自定义食物录入模型。"""
+
+    name: str = Field(min_length=1)
+    category: str = Field(min_length=1)
+    kcal100: float
+    protein100: float
+    fat100: float
+    carb100: float
+    fiber100: float = 0
+    default_g: int = Field(default=100, gt=0)
+    alias: str = ""
+
+
+class FoodSearchItem(BaseModel):
+    """食物搜索结果模型。"""
+
+    id: int
+    name: str
+    category: str
+    kcal100: float
+    protein100: float
+    default_g: int
+
+
+class FoodRecord(BaseModel):
+    """新增食物返回模型。"""
+
+    id: int
+    name: str
+    alias: str = ""
+    category: str
+    kcal100: float
+    protein100: float
+    fat100: float
+    carb100: float
+    fiber100: float = 0
+    default_g: int = 100
+
+
+class TargetIn(BaseModel):
+    """每日目标写入模型。"""
+
+    kcal: float = Field(ge=800, le=6000)
+    protein_g: float = Field(ge=40, le=300)
+    carb_g: float
+    fat_g: float
+
+
+class TargetOut(BaseModel):
+    """每日目标返回模型。"""
+
+    kcal: float
+    protein_g: float
+    carb_g: float
+    fat_g: float
+    effective_from: date

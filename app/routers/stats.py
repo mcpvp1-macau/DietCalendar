@@ -1,13 +1,162 @@
-"""统计路由占位。"""
+"""区间统计路由。"""
 
-from fastapi import APIRouter
+from contextlib import closing
+from datetime import date, datetime, timedelta
 
-from app.schemas import StatsOut
+from fastapi import APIRouter, Depends, HTTPException, Query
 
-router = APIRouter(tags=["统计"])
+from app import db
+from app.auth import require_user
+from app.config import settings
+
+router = APIRouter(tags=["统计"], dependencies=[Depends(require_user)])
+
+
+def _local_today() -> date:
+    try:
+        from zoneinfo import ZoneInfo
+
+        return datetime.now(ZoneInfo(settings.tz)).date()
+    except Exception:
+        return date.today()
+
+
+def _target(conn, today: date) -> tuple[float, float]:
+    row = conn.execute(
+        """SELECT kcal, protein_g FROM targets
+           WHERE effective_from <= ?
+           ORDER BY effective_from DESC, id DESC LIMIT 1""",
+        (today.isoformat(),),
+    ).fetchone()
+    if row is not None:
+        return float(row["kcal"]), float(row["protein_g"])
+
+    def setting_number(key: str, default: float) -> float:
+        value = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        try:
+            return float(value["value"]) if value is not None else default
+        except (TypeError, ValueError):
+            return default
+
+    return setting_number("daily_kcal", float(settings.daily_kcal)), setting_number(
+        "protein_g", float(settings.protein_g)
+    )
+
+
+def _parse_date(value: str | None, name: str, default: date) -> date:
+    if value is None:
+        return default
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"{name} 必须是 YYYY-MM-DD") from exc
+
+
+def _date_range(start: date, end: date):
+    current = start
+    while current <= end:
+        yield current
+        current += timedelta(days=1)
 
 
 @router.get("/api/stats")
-async def get_stats(from_date: str | None = None, to_date: str | None = None) -> StatsOut:
-    """获取统计占位接口。"""
-    raise NotImplementedError
+async def get_stats(
+    from_date: str | None = Query(default=None, alias="from"),
+    to_date: str | None = Query(default=None, alias="to"),
+) -> dict[str, object]:
+    today = _local_today()
+    start = _parse_date(from_date, "from", today - timedelta(days=29))
+    end = _parse_date(to_date, "to", today)
+    if start > end:
+        raise HTTPException(status_code=422, detail="from 不能晚于 to")
+    start_text, end_text = start.isoformat(), end.isoformat()
+
+    with closing(db.connect()) as conn:
+        target_kcal, target_protein = _target(conn, today)
+        meal_rows = conn.execute(
+            """SELECT id, substr(eaten_at, 1, 10) AS day, slot,
+                      COALESCE(est_kcal, 0) AS kcal,
+                      COALESCE(est_protein, 0) AS protein
+               FROM meals
+               WHERE deleted_at IS NULL
+                 AND substr(eaten_at, 1, 10) BETWEEN ? AND ?
+               ORDER BY eaten_at ASC, id ASC""",
+            (start_text, end_text),
+        ).fetchall()
+
+        by_day: dict[str, dict[str, float]] = {}
+        by_slot: dict[str, dict[str, float]] = {
+            slot: {"kcal": 0.0, "count": 0} for slot in ("breakfast", "lunch", "dinner", "snack")
+        }
+        for row in meal_rows:
+            day = by_day.setdefault(str(row["day"]), {"kcal": 0.0, "protein": 0.0})
+            day["kcal"] += float(row["kcal"] or 0)
+            day["protein"] += float(row["protein"] or 0)
+            slot = row["slot"] if row["slot"] in by_slot else "snack"
+            by_slot[slot]["kcal"] += float(row["kcal"] or 0)
+            by_slot[slot]["count"] += 1
+
+        logged_days = len(by_day)
+        total_kcal = sum(day["kcal"] for day in by_day.values())
+        total_protein = sum(day["protein"] for day in by_day.values())
+        on_target_days = sum(
+            0.9 * target_kcal <= day["kcal"] <= 1.1 * target_kcal for day in by_day.values()
+        )
+        protein_hit_days = sum(day["protein"] >= target_protein for day in by_day.values())
+
+        for values in by_slot.values():
+            if values["count"]:
+                values["kcal"] /= values["count"]
+
+        macro = conn.execute(
+            """SELECT COALESCE(SUM(i.protein), 0) AS protein,
+                      COALESCE(SUM(i.fat), 0) AS fat,
+                      COALESCE(SUM(i.carb), 0) AS carb
+               FROM items i JOIN meals m ON m.id=i.meal_id
+               WHERE m.deleted_at IS NULL
+                 AND substr(m.eaten_at, 1, 10) BETWEEN ? AND ?""",
+            (start_text, end_text),
+        ).fetchone()
+        protein_cal = float(macro["protein"] or 0) * 4
+        fat_cal = float(macro["fat"] or 0) * 9
+        carb_cal = float(macro["carb"] or 0) * 4
+        macro_total = protein_cal + fat_cal + carb_cal
+        macro_ratio = (
+            {
+                "protein": round(protein_cal / macro_total, 4),
+                "fat": round(fat_cal / macro_total, 4),
+                "carb": round(carb_cal / macro_total, 4),
+            }
+            if macro_total
+            else {"protein": 0, "fat": 0, "carb": 0}
+        )
+        series = [
+            {
+                "date": current.isoformat(),
+                "kcal": round(by_day[current.isoformat()]["kcal"], 2)
+                if current.isoformat() in by_day
+                else None,
+                "protein": round(by_day[current.isoformat()]["protein"], 2)
+                if current.isoformat() in by_day
+                else None,
+            }
+            for current in _date_range(start, end)
+        ]
+        return {
+            "from": start_text,
+            "to": end_text,
+            "days": (end - start).days + 1,
+            "logged_days": logged_days,
+            "avg_kcal": round(total_kcal / logged_days, 2) if logged_days else 0,
+            "avg_protein": round(total_protein / logged_days, 2) if logged_days else 0,
+            "target_kcal": target_kcal,
+            "target_protein": target_protein,
+            "on_target_days": on_target_days,
+            "protein_hit_days": protein_hit_days,
+            "avg_by_slot": {
+                slot: {"kcal": round(values["kcal"], 2), "count": int(values["count"])}
+                for slot, values in by_slot.items()
+            },
+            "macro_ratio": macro_ratio,
+            "series": series,
+        }
