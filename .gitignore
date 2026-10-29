@@ -1,0 +1,9 @@
+data/
+backups/
+.env
+*.db
+__pycache__/
+.venv/
+.pytest_cache/
+.DS_Store
+photos/

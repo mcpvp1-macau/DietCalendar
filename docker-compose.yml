@@ -1,0 +1,22 @@
+services:
+  dietcal:
+    build: .
+    container_name: dietcal
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8790:8000"
+    volumes:
+      - ./data:/data
+    env_file:
+      - .env
+    environment:
+      TZ: Asia/Shanghai
+      OLLAMA_URL: http://host.docker.internal:11434/v1
+      VISION_MODEL: qwen3-vl:4b-instruct
+    mem_limit: 1g
+    cpus: 2
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

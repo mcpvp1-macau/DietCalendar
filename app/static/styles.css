@@ -1,0 +1,21 @@
+:root {
+  --bg: #f7f7f2;
+  --fg: #20231f;
+  --accent: #5d8c63;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, sans-serif;
+}
