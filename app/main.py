@@ -2,16 +2,20 @@
 
 from contextlib import asynccontextmanager
 from pathlib import Path
+import time
 
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app import db
 from app.auth import (
     COOKIE_NAME,
     check_passcode,
+    clear_failures,
+    is_locked,
     require_user,
+    register_failure,
     sign_session,
     validate_security_settings,
 )
@@ -23,7 +27,7 @@ from app.routers.meals import router as meals_router
 from app.routers.stats import router as stats_router
 
 
-PUBLIC_PATHS = {"/healthz", "/login", "/favicon.ico"}
+PUBLIC_PATHS = {"/healthz", "/login", "/logout", "/favicon.ico"}
 
 
 @asynccontextmanager
@@ -59,24 +63,37 @@ def create_app() -> FastAPI:
 
     @application.get("/login", response_class=HTMLResponse)
     async def login_form() -> str:
-        return """<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>登录</title></head>
-<body><form method="post" action="/login"><label>口令 <input type="password" name="passcode" autofocus required></label><button type="submit">登录</button></form></body></html>"""
+        return _login_page()
 
     @application.post("/login")
-    async def login(request: Request, passcode: str = Form(...)) -> RedirectResponse:
+    async def login(request: Request, passcode: str = Form(...)) -> Response:
+        source_ip = request.client.host if request.client else "unknown"
+        if is_locked(source_ip):
+            return HTMLResponse(
+                _login_page("尝试过多，请稍后再试"),
+                status_code=429,
+                headers={"Retry-After": "60"},
+            )
         if not check_passcode(passcode):
-            return HTMLResponse("登录口令错误", status_code=401)
+            register_failure(source_ip)
+            return HTMLResponse(_login_page("口令不对，再试一次"), status_code=401)
+        clear_failures(source_ip)
         response = RedirectResponse("/", status_code=303)
         response.set_cookie(
             COOKIE_NAME,
-            sign_session(__import__("time").time_ns() // 1_000_000_000),
+            sign_session(time.time_ns() // 1_000_000_000),
             max_age=30 * 24 * 60 * 60,
             httponly=True,
             samesite="lax",
             secure=request.url.scheme == "https",
             path="/",
         )
+        return response
+
+    @application.post("/logout")
+    async def logout() -> RedirectResponse:
+        response = RedirectResponse("/login", status_code=303)
+        response.delete_cookie(COOKIE_NAME, path="/")
         return response
 
     application.include_router(meals_router)
@@ -92,3 +109,162 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
+
+
+def _login_page(error: str | None = None) -> str:
+    """返回不依赖外部资源的响应式登录页。"""
+    error_markup = (
+        f'<p class="error" role="status" aria-live="polite">{error}</p>'
+        if error
+        else '<p class="error" role="status" aria-live="polite" hidden></p>'
+    )
+    shake = " shake" if error else ""
+    return f"""<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>饮食日历</title>
+  <style>
+    :root {{ color-scheme: dark; }}
+    * {{ box-sizing: border-box; }}
+    html, body {{ margin: 0; min-width: 320px; min-height: 100%; }}
+    body {{
+      min-height: 100svh;
+      background: linear-gradient(145deg, #0f1512 0%, #182420 100%);
+      color: #f2f7f2;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }}
+    .shell {{
+      width: 100%;
+      min-height: 100svh;
+      display: grid;
+      place-items: center;
+      padding: max(24px, env(safe-area-inset-top))
+               max(16px, env(safe-area-inset-right))
+               max(24px, env(safe-area-inset-bottom))
+               max(16px, env(safe-area-inset-left));
+      overflow: auto;
+    }}
+    .card {{
+      width: min(100%, 360px);
+      padding: 32px 24px 24px;
+      border: 1px solid rgba(210, 235, 217, .12);
+      border-radius: 20px;
+      background: rgba(27, 43, 35, .94);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, .32);
+      text-align: center;
+    }}
+    .shake {{ animation: shake .3s ease-in-out; }}
+    @keyframes shake {{
+      0%, 100% {{ transform: translateX(0); }}
+      25% {{ transform: translateX(-7px); }}
+      75% {{ transform: translateX(7px); }}
+    }}
+    .icon {{
+      width: 64px;
+      height: 64px;
+      display: grid;
+      place-items: center;
+      margin: 0 auto 18px;
+      border-radius: 50%;
+      background: #d4e9cf;
+      color: #163322;
+      font-size: 32px;
+    }}
+    h1 {{ margin: 0; font-size: 25px; line-height: 1.25; letter-spacing: .02em; }}
+    .subtitle {{ margin: 9px 0 28px; color: #bed0c0; font-size: 13px; line-height: 1.5; }}
+    .pin-area {{ position: relative; width: 100%; margin: 0 auto 22px; }}
+    .pin-boxes {{
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      pointer-events: none;
+    }}
+    .pin-box {{
+      width: 44px;
+      height: 44px;
+      flex: 0 0 44px;
+      display: grid;
+      place-items: center;
+      border: 1px solid #5c7563;
+      border-radius: 11px;
+      background: #122019;
+      color: #f2f7f2;
+      font-size: 24px;
+      line-height: 1;
+    }}
+    .pin-box.filled {{ border-color: #b8d7b6; background: #41624b; }}
+    .pin-input {{
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      outline: 0;
+      opacity: 0;
+      cursor: text;
+      caret-color: transparent;
+    }}
+    .pin-area:focus-within .pin-box {{ border-color: #d4e9cf; box-shadow: 0 0 0 2px rgba(212, 233, 207, .2); }}
+    .error {{ min-height: 20px; margin: 0 0 12px; color: #ffb4ab; font-size: 13px; line-height: 1.5; }}
+    .enter {{
+      width: 100%;
+      min-height: 44px;
+      border: 0;
+      border-radius: 12px;
+      background: #d4e9cf;
+      color: #163322;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }}
+    .enter:focus-visible {{ outline: 3px solid #fff; outline-offset: 2px; }}
+    .hint {{ margin: 18px 0 0; color: #aec3b1; font-size: 12px; line-height: 1.5; }}
+    @media (max-height: 500px) {{ .shell {{ place-items: start center; }} .card {{ margin: 12px 0; }} }}
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <section class="card{shake}" aria-labelledby="login-title">
+      <div class="icon" aria-hidden="true">🍚</div>
+      <h1 id="login-title">饮食日历</h1>
+      <p class="subtitle">本地记录 · 照片不出这台机器</p>
+      <form method="post" action="/login" id="login-form">
+        <div class="pin-area" id="pin-area">
+          <div class="pin-boxes" aria-hidden="true">
+            <span class="pin-box"></span><span class="pin-box"></span>
+            <span class="pin-box"></span><span class="pin-box"></span>
+          </div>
+          <input class="pin-input" id="passcode" name="passcode" type="tel"
+                 inputmode="numeric" pattern="[0-9]*" maxlength="4" autofocus required
+                 aria-label="4位数字口令" autocomplete="off">
+        </div>
+        {error_markup}
+        <button class="enter" type="submit">进入</button>
+      </form>
+      <p class="hint">保存在本机的登录状态 30 天</p>
+    </section>
+  </main>
+  <script>
+    (() => {{
+      const form = document.getElementById('login-form');
+      const input = document.getElementById('passcode');
+      const boxes = [...document.querySelectorAll('.pin-box')];
+      const sync = () => {{
+        const value = input.value.replace(/[^0-9]/g, '').slice(0, 4);
+        if (input.value !== value) input.value = value;
+        boxes.forEach((box, index) => {{
+          box.textContent = value[index] ? '•' : '';
+          box.classList.toggle('filled', Boolean(value[index]));
+        }});
+        if (value.length === 4) form.submit();
+      }};
+      input.addEventListener('input', sync);
+      document.getElementById('pin-area').addEventListener('click', () => input.focus());
+      input.focus();
+      sync();
+    }})();
+  </script>
+</body>
+</html>"""

@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import logging
 import time
+from typing import Final
 
 from fastapi import HTTPException, Request
 
@@ -13,7 +14,12 @@ from app.config import settings
 COOKIE_NAME = "dc_session"
 SESSION_TTL = 30 * 24 * 60 * 60
 TAILSCALE_USER_HEADER = "Tailscale-User-Login"
+MAX_FAILURES: Final = 5
+LOCK_SECONDS: Final = 60
 logger = logging.getLogger(__name__)
+
+# 进程内的简单防爆破状态；重启进程后失效是预期行为。
+_failures: dict[str, tuple[int, float]] = {}
 
 
 def validate_security_settings() -> None:
@@ -65,6 +71,49 @@ def require_user(request: Request) -> None:
 
 def check_passcode(passcode: str) -> bool:
     """以常量时间比较校验登录口令。"""
-    if not settings.passcode:
+    if (
+        not isinstance(passcode, str)
+        or not 4 <= len(passcode) <= 12
+        or not passcode.isascii()
+        or not passcode.isdigit()
+        or not settings.passcode
+    ):
         return False
     return hmac.compare_digest(passcode, settings.passcode)
+
+
+def register_failure(ip: str) -> None:
+    """记录一次失败登录，并在达到阈值时锁定来源 IP。"""
+    now = time.monotonic()
+    state = _failures.get(ip)
+    if state is None:
+        count = 0
+        locked_until = 0.0
+    else:
+        count, locked_until = state
+        if locked_until and locked_until <= now:
+            count = 0
+            locked_until = 0.0
+    count += 1
+    if count >= MAX_FAILURES:
+        locked_until = now + LOCK_SECONDS
+    _failures[ip] = (count, locked_until)
+
+
+def is_locked(ip: str) -> bool:
+    """返回来源 IP 是否仍处于失败登录锁定期。"""
+    state = _failures.get(ip)
+    if state is None:
+        return False
+    count, locked_until = state
+    now = time.monotonic()
+    if locked_until > now:
+        return True
+    if count >= MAX_FAILURES:
+        _failures.pop(ip, None)
+    return False
+
+
+def clear_failures(ip: str) -> None:
+    """清除来源 IP 的失败登录记录。"""
+    _failures.pop(ip, None)

@@ -45,10 +45,10 @@ def test_calendar_stats_export_and_food_search(tmp_path, monkeypatch):
     """两天有记录、一天无记录时各接口返回完整且正确的结构。"""
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "dietcal.db")
     monkeypatch.setattr(settings, "app_secret", "test-app-secret")
-    monkeypatch.setattr(settings, "passcode", "test-passcode")
+    monkeypatch.setattr(settings, "passcode", "2580")
 
     with TestClient(app) as client:
-        login = client.post("/login", data={"passcode": "test-passcode"}, follow_redirects=False)
+        login = client.post("/login", data={"passcode": "2580"}, follow_redirects=False)
         assert login.status_code == 303
         _insert_fixture_data()
 

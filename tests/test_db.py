@@ -23,11 +23,12 @@ def test_init_and_seed(tmp_path, monkeypatch):
     try:
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"foods", "meals", "items", "aliases", "targets", "settings"} <= tables
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
         meal_columns = {
             row[1] for row in conn.execute("PRAGMA table_info(meals)")
         }
         assert "deleted_at" in meal_columns
+        assert "manual" in {row[1] for row in conn.execute("PRAGMA table_info(items)")}
         assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
         assert conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"

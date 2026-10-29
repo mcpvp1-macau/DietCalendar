@@ -18,12 +18,15 @@ class ItemIn(BaseModel):
     protein: float | None = None
     fat: float | None = None
     carb: float | None = None
+    manual: bool = False
     confidence: float | None = None
     model_config = ConfigDict(extra="ignore")
 
 
 class ItemOut(ItemIn):
     """食物条目输出模型。"""
+
+    manual: int = 0
 
     kcal: float = 0
     protein: float = 0

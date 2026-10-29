@@ -65,6 +65,7 @@ def _number(value: Any, default: float = 0.0) -> float:
 def _meal_dict(row: Any, item_rows: list[Any]) -> dict[str, Any]:
     items = [dict(item) for item in item_rows]
     for item in items:
+        item["manual"] = int(item["manual"] or 0)
         item["matched"] = item["food_id"] is not None
         item["name"] = item["name_norm"]
     summary = {
@@ -98,6 +99,18 @@ def _get_active_meal(conn: Any, meal_id: int) -> Any:
     if row is None:
         raise HTTPException(status_code=404, detail="餐食不存在")
     return row
+
+
+@router.get("/api/foods/{food_id}/nutrition", dependencies=[Depends(require_user)])
+async def food_nutrition(food_id: int) -> dict[str, float]:
+    conn = db.connect()
+    try:
+        food = conn.execute("SELECT fat100, carb100 FROM foods WHERE id=?", (food_id,)).fetchone()
+        if food is None:
+            raise HTTPException(status_code=404, detail="食物不存在")
+        return {"fat100": food["fat100"], "carb100": food["carb100"]}
+    finally:
+        conn.close()
 
 
 def _process_meal(meal_id: int, photo_key: str) -> None:
@@ -260,7 +273,14 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                 food_id = raw.get("food_id")
                 food = conn.execute("SELECT * FROM foods WHERE id=?", (food_id,)).fetchone() if food_id else None
                 grams = _number(raw.get("grams"))
-                if food is not None:
+                if raw.get("manual"):
+                    name_raw = str(raw.get("name_raw") or raw.get("name") or "未命名")
+                    name_norm = str(raw.get("name_norm") or name_raw)
+                    kcal = _number(raw.get("kcal"))
+                    protein = _number(raw.get("protein"))
+                    fat = _number(raw.get("fat"))
+                    carb = _number(raw.get("carb"))
+                elif food is not None:
                     name_raw = str(raw.get("name_raw") or raw.get("name") or food["name"])
                     name_norm = food["name"]
                     kcal = grams * _number(food["kcal100"]) / 100
@@ -288,6 +308,7 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                         carb,
                         _number(raw.get("confidence")),
                         int(bool(raw.get("is_oil", False))),
+                        int(bool(raw.get("manual", False))),
                     )
                 )
             with conn:
@@ -295,8 +316,8 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                 conn.executemany(
                     """INSERT INTO items
                     (meal_id, food_id, name_raw, name_norm, grams, method, kcal, protein,
-                     fat, carb, confidence, is_oil, user_edited)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+                     fat, carb, confidence, is_oil, manual, user_edited)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
                     [(meal_id, *item) for item in replacement],
                 )
         item_rows = conn.execute("SELECT * FROM items WHERE meal_id=? ORDER BY id", (meal_id,)).fetchall()

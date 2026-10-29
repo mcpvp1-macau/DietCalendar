@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS items (
  food_id INTEGER REFERENCES foods(id), name_raw TEXT NOT NULL, name_norm TEXT NOT NULL,
  grams REAL NOT NULL, method TEXT DEFAULT '', kcal REAL NOT NULL, protein REAL NOT NULL,
  fat REAL NOT NULL, carb REAL NOT NULL, is_oil INTEGER DEFAULT 0,
- confidence REAL DEFAULT 0, user_edited INTEGER DEFAULT 0
+ confidence REAL DEFAULT 0, user_edited INTEGER DEFAULT 0, manual INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS aliases (
  id INTEGER PRIMARY KEY, raw_name TEXT UNIQUE NOT NULL,
@@ -99,7 +99,10 @@ def init_db() -> None:
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(meals)")}
             if "deleted_at" not in columns:
                 conn.execute("ALTER TABLE meals ADD COLUMN deleted_at TEXT DEFAULT NULL")
-            conn.execute("PRAGMA user_version=2")
+            item_columns = {row["name"] for row in conn.execute("PRAGMA table_info(items)")}
+            if "manual" not in item_columns:
+                conn.execute("ALTER TABLE items ADD COLUMN manual INTEGER DEFAULT 0")
+            conn.execute("PRAGMA user_version=3")
             if conn.execute("SELECT COUNT(*) FROM foods").fetchone()[0] == 0:
                 load_seed_foods(conn)
     finally:

@@ -30,7 +30,7 @@ def test_login_upload_ready_and_soft_delete(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "dietcal.db")
     monkeypatch.setattr(storage, "DATA_DIR", tmp_path)
     monkeypatch.setattr(settings, "app_secret", "test-app-secret")
-    monkeypatch.setattr(settings, "passcode", "test-passcode")
+    monkeypatch.setattr(settings, "passcode", "2580")
     monkeypatch.setattr(images, "to_jpeg", _test_to_jpeg)
     monkeypatch.setattr(images, "thumbnail", _test_thumbnail)
     monkeypatch.setattr(
@@ -41,7 +41,7 @@ def test_login_upload_ready_and_soft_delete(tmp_path, monkeypatch):
 
     with TestClient(app) as client:
         assert client.get("/api/calendar").status_code == 401
-        login = client.post("/login", data={"passcode": "test-passcode"}, follow_redirects=False)
+        login = client.post("/login", data={"passcode": "2580"}, follow_redirects=False)
         assert login.status_code == 303
         health = client.get("/healthz")
         assert health.status_code == 200
@@ -81,7 +81,7 @@ def test_retry_failed_recognition(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "dietcal.db")
     monkeypatch.setattr(storage, "DATA_DIR", tmp_path)
     monkeypatch.setattr(settings, "app_secret", "test-app-secret")
-    monkeypatch.setattr(settings, "passcode", "test-passcode")
+    monkeypatch.setattr(settings, "passcode", "2580")
     monkeypatch.setattr(images, "to_jpeg", _test_to_jpeg)
     monkeypatch.setattr(images, "thumbnail", _test_thumbnail)
 
@@ -91,7 +91,7 @@ def test_retry_failed_recognition(tmp_path, monkeypatch):
     monkeypatch.setattr(vision, "estimate", fail_estimate)
     with TestClient(app) as client:
         assert client.post("/api/meals/1/retry").status_code == 401
-        client.post("/login", data={"passcode": "test-passcode"}, follow_redirects=False)
+        client.post("/login", data={"passcode": "2580"}, follow_redirects=False)
         image = Image.new("RGB", (50, 50))
         buffer = BytesIO()
         image.save(buffer, format="JPEG")
@@ -126,3 +126,57 @@ def test_retry_failed_recognition(tmp_path, monkeypatch):
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__]))
+
+
+def test_manual_nutrition_and_food_recalculation(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "dietcal.db")
+    monkeypatch.setattr(settings, "app_secret", "test-app-secret")
+    monkeypatch.setattr(settings, "passcode", "2580")
+    with TestClient(app) as client:
+        client.post("/login", data={"passcode": "2580"})
+        conn = db.connect()
+        try:
+            food = conn.execute("SELECT * FROM foods WHERE name='米饭'").fetchone()
+            with conn:
+                meal_id = conn.execute("INSERT INTO meals (eaten_at, slot, status) VALUES ('2026-01-01T12:00:00', 'lunch', 'ready')").lastrowid
+        finally:
+            conn.close()
+        url = f"/api/meals/{meal_id}"
+        item = {"food_id": food["id"], "name_raw": "手改米饭", "name_norm": "手改米饭", "grams": 200, "manual": True, "kcal": 333, "protein": 11}
+        assert client.patch(url, json={"items": [item]}).status_code == 200
+        meal = client.get(url).json()
+        assert meal["items"][0]["kcal"] == 333
+        assert meal["items"][0]["protein"] == 11
+        assert meal["items"][0]["fat"] == 0
+        assert meal["items"][0]["manual"] == 1
+        assert meal["items"][0]["food_id"] == food["id"]
+        assert meal["est_kcal"] == 333
+        assert meal["est_kcal_low"] == pytest.approx(333 * 0.85)
+        assert meal["est_kcal_high"] == pytest.approx(333 * 1.15)
+        item["manual"] = False
+        assert client.patch(url, json={"items": [item]}).status_code == 200
+        meal = client.get(url).json()
+        assert meal["items"][0]["manual"] == 0
+        assert meal["items"][0]["kcal"] == pytest.approx(food["kcal100"] * 2)
+        assert meal["items"][0]["protein"] == pytest.approx(food["protein100"] * 2)
+
+
+def test_v2_database_migrates_manual_column(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "dietcal.db")
+    conn = db.connect()
+    try:
+        # Build a v2 schema even if the current fresh-install schema includes the new column.
+        schema = db.SCHEMA.replace(", manual INTEGER DEFAULT 0", "")
+        conn.executescript(schema)
+        conn.execute("PRAGMA user_version=2")
+        conn.commit()
+    finally:
+        conn.close()
+    db.init_db()
+    db.init_db()
+    conn = db.connect()
+    try:
+        assert "manual" in {row["name"] for row in conn.execute("PRAGMA table_info(items)")}
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+    finally:
+        conn.close()
