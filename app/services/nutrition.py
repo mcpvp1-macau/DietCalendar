@@ -7,6 +7,8 @@ import unicodedata
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
 
+from app.services import rough
+
 
 def normalize_name(raw: str) -> str:
     name = unicodedata.normalize("NFKC", raw).lower()
@@ -18,22 +20,79 @@ def normalize_name(raw: str) -> str:
     return "".join(c for c in name if not c.isspace() and not unicodedata.category(c).startswith(("P", "S")))
 
 
-def match_food(conn, raw: str) -> tuple[Optional[sqlite3.Row], float, str]:
+def _food_state(name: str) -> str:
+    if any(mark in name for mark in ("熟", "卤", "煮", "蒸")):
+        return "cooked"
+    return "raw" if "生" in name else "unknown"
+
+
+def _food_forms(name: str) -> set[str]:
+    # 凉皮、擀面皮与面类分开，避免仅因“面皮”中的“面”而误判。
+    forms = set()
+    for form in ("凉皮", "面皮", "沙拉", "面", "饭", "粉", "粥", "汤", "饮"):
+        if form in name:
+            forms.add("皮" if form in ("凉皮", "面皮") else form)
+    if "皮" in forms:
+        name = name.replace("凉皮", "").replace("面皮", "")
+        if "面" not in name:
+            forms.discard("面")
+    return forms
+
+
+def match_food(conn, raw: str) -> tuple[Optional[sqlite3.Row], float, str, str]:
     name = normalize_name(raw)
     if not name:
-        return None, 0.0, "none"
-    for alias in conn.execute("SELECT raw_name, food_id FROM aliases ORDER BY id"):
-        if normalize_name(alias[0]) == name:
-            row = conn.execute("SELECT * FROM foods WHERE id = ?", (alias[1],)).fetchone()
-            if row is not None:
-                return row, 1.0, "alias"
+        return None, 0.0, "none", "unknown"
     rows = conn.execute("SELECT * FROM foods ORDER BY id").fetchall()
+    aliases = {}
+    for alias in conn.execute("SELECT raw_name, food_id FROM aliases ORDER BY id"):
+        aliases.setdefault(alias[1], []).append(alias[0])
+
+    # 前缀状态词不属于食物名称，例如“熟面条”和“脱脂奶粉”。
+    base = re.sub(r"^(去皮|带皮|全脂|脱脂|生|熟|卤|煮|蒸)+", "", name)
+    candidates = []
     for row in rows:
-        if normalize_name(row["name"]) == name:
-            return row, 1.0, "name"
+        names = [(row["name"], "name")]
+        names += [(a, "alias") for a in aliases.get(row["id"], [])]
+        names += [(a, "alias") for a in (row["alias"] or "").split("|") if a and a != "0"]
+        matches = [how for value, how in names if normalize_name(value) in {name, base}]
+        if matches:
+            candidates.append((row, "name" if "name" in matches else "alias"))
+    if candidates:
+        markers = ("去皮", "带皮", "全脂", "脱脂")
+        requested = [marker for marker in markers if marker in raw]
+        wanted_state = _food_state(raw)
+        def rank(candidate):
+            row = candidate[0]
+            label = row["name"]
+            marker_rank = sum(marker not in label for marker in requested)
+            state = _food_state(label)
+            if wanted_state == "unknown":
+                # 识别对象通常是端上桌的菜，默认优先熟食。
+                state_rank = {"cooked": 0, "unknown": 1, "raw": 2}[state]
+            else:
+                state_rank = 0 if state == wanted_state else (1 if state == "unknown" else 2)
+            return marker_rank, state_rank, row["id"]
+        row, how = min(candidates, key=rank)
+        return row, 1.0, how, _food_state(row["name"])
+    stripped = re.sub(r"一份|大份|小份|半份|的|了", "", name)
+    substring_row, substring_length = None, 0
     for row in rows:
-        if any(normalize_name(alias) == name for alias in (row["alias"] or "").split("|") if alias and alias != "0"):
-            return row, 1.0, "alias"
+        candidate = normalize_name(row["name"])
+        if _food_forms(name) == _food_forms(candidate) and len(candidate) >= 2 and candidate in stripped and len(candidate) > substring_length:
+            substring_row, substring_length = row, len(candidate)
+    if substring_row is not None:
+        return substring_row, 0.7, "substring", _food_state(substring_row["name"])
+
+    bigram_row, common_length = None, 0
+    for row in rows:
+        candidate = normalize_name(row["name"])
+        # find_longest_match finds a contiguous common substring, not a subsequence.
+        length = difflib.SequenceMatcher(None, name, candidate, autojunk=False).find_longest_match().size
+        if _food_forms(name) == _food_forms(candidate) and length >= 3 and length * 2 >= len(name) and length > common_length:
+            bigram_row, common_length = row, length
+    if bigram_row is not None:
+        return bigram_row, 0.55, "bigram", _food_state(bigram_row["name"])
     best_row, best_score = None, 0.0
     for row in rows:
         candidates = [row["name"]] + [a for a in (row["alias"] or "").split("|") if a and a != "0"]
@@ -42,8 +101,8 @@ def match_food(conn, raw: str) -> tuple[Optional[sqlite3.Row], float, str]:
             if score > best_score:
                 best_row, best_score = row, score
     if best_score >= 0.72:
-        return best_row, best_score * 0.85, "fuzzy"
-    return None, 0.0, "none"
+        return best_row, best_score * 0.85, "fuzzy", _food_state(best_row["name"])
+    return None, 0.0, "none", "unknown"
 
 
 def round5(x: float) -> float:
@@ -59,17 +118,19 @@ def compute_items(conn, vlm_items: list[dict]) -> dict:
         grams = float(source["grams"])
         method = source.get("method", "其他")
         confidence = float(source.get("confidence", 0))
-        row, match_confidence, _ = match_food(conn, raw)
+        row, match_confidence, _, state = match_food(conn, raw)
         matched = row is not None
+        estimated = rough.estimate(raw, grams, method) if not matched else None
         items.append({"food_id": row["id"] if matched else None, "name_raw": raw,
                       "name_norm": row["name"] if matched else normalize_name(raw),
                       "grams": grams, "method": method,
-                      "kcal": round5(grams * row["kcal100"] / 100) if matched else 0.0,
-                      "protein": round(grams * row["protein100"] / 100, 1) if matched else 0.0,
-                      "fat": round(grams * row["fat100"] / 100, 1) if matched else 0.0,
-                      "carb": round(grams * row["carb100"] / 100, 1) if matched else 0.0,
-                      "is_oil": False, "confidence": confidence * match_confidence if matched else confidence,
-                      "matched": matched})
+                      "kcal": round5(grams * row["kcal100"] / 100) if matched else estimated["kcal"],
+                      "protein": round(grams * row["protein100"] / 100, 1) if matched else estimated["protein"],
+                      "fat": round(grams * row["fat100"] / 100, 1) if matched else estimated["fat"],
+                      "carb": round(grams * row["carb100"] / 100, 1) if matched else estimated["carb"],
+                      "is_oil": False, "confidence": confidence * match_confidence if matched else 0.3,
+                      "matched": matched, "rough": not matched, "state": state,
+                      **({"category": estimated["category"]} if estimated else {})})
         if method in ("炒", "煎"):
             stir_grams += grams
         elif method == "炸":
@@ -77,7 +138,7 @@ def compute_items(conn, vlm_items: list[dict]) -> dict:
     kcal_food = sum(item["kcal"] for item in items)
     uncertain = any(item["confidence"] < 0.5 or not item["matched"] for item in items)
     oil_grams = min(stir_grams * 0.08, 20.0) + min(fried_grams * 0.15, 30.0)
-    if oil_grams:
+    if oil_grams and not any(item["rough"] and item["method"] in ("炒", "煎", "炸") for item in items):
         oil = conn.execute("SELECT * FROM foods WHERE name = ?", ("花生油",)).fetchone()
         if oil is None:
             raise ValueError("食物库中缺少花生油")
@@ -88,7 +149,8 @@ def compute_items(conn, vlm_items: list[dict]) -> dict:
                       "carb": round(oil_grams * oil["carb100"] / 100, 1),
                       "is_oil": True, "confidence": 1.0, "matched": True})
     total = sum(item["kcal"] for item in items)
+    has_rough = any(item.get("rough", False) for item in items)
     return {"items": items, "kcal_food": kcal_food, "kcal_total": total,
-            "kcal_low": round5(total * 0.85 * (0.9 if uncertain else 1)),
-            "kcal_high": round5(total * 1.15 * (1.1 if uncertain else 1)),
+            "kcal_low": total * 0.7 if has_rough else round5(total * 0.85 * (0.9 if uncertain else 1)),
+            "kcal_high": total * 1.35 if has_rough else round5(total * 1.15 * (1.1 if uncertain else 1)),
             **{key: round(sum(item[key] for item in items), 1) for key in ("protein", "fat", "carb")}}

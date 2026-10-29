@@ -1,0 +1,135 @@
+"""个人储藏库及营养标签草稿。"""
+import sqlite3
+import tempfile
+from contextlib import closing
+from datetime import datetime
+from pathlib import Path
+from typing import Literal
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from pydantic import BaseModel, Field
+
+from app import db
+from app.auth import require_user
+from app.services import label_ocr, storage
+
+router = APIRouter(tags=['储藏库'], dependencies=[Depends(require_user)])
+
+
+class PantryCreate(BaseModel):
+    name: str = Field(min_length=1)
+    kcal100: float = Field(ge=0)
+    alias: str = ''
+    category: str = ''
+    protein100: float = Field(default=0, ge=0)
+    fat100: float = Field(default=0, ge=0)
+    carb100: float = Field(default=0, ge=0)
+    fiber100: float = Field(default=0, ge=0)
+    default_g: float = Field(default=100, gt=0)
+    serving_label: str = ''
+    source: Literal['MANUAL', 'LABEL'] = 'MANUAL'
+    photo_key: str | None = None
+    note: str = ''
+
+
+class PantryUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1)
+    kcal100: float | None = Field(default=None, ge=0)
+    alias: str | None = None
+    category: str | None = None
+    protein100: float | None = Field(default=None, ge=0)
+    fat100: float | None = Field(default=None, ge=0)
+    carb100: float | None = Field(default=None, ge=0)
+    fiber100: float | None = Field(default=None, ge=0)
+    default_g: float | None = Field(default=None, gt=0)
+    serving_label: str | None = None
+    source: Literal['MANUAL', 'LABEL'] | None = None
+    photo_key: str | None = None
+    note: str | None = None
+
+
+def _get(conn, pantry_id):
+    row = conn.execute('SELECT * FROM pantry WHERE id=?', (pantry_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, '储藏库条目不存在')
+    return dict(row)
+
+
+@router.get('/api/pantry')
+async def list_pantry(q: str = '', limit: int = Query(default=50, ge=1, le=100)):
+    with closing(db.connect()) as conn:
+        if q:
+            prefix, contains = q + '%', '%' + q + '%'
+            rows = conn.execute('''SELECT * FROM pantry WHERE name LIKE ? OR alias LIKE ?
+                ORDER BY CASE WHEN name LIKE ? OR alias LIKE ? THEN 0 ELSE 1 END,
+                updated_at DESC, id DESC LIMIT ?''', (contains, contains, prefix, prefix, limit)).fetchall()
+        else:
+            rows = conn.execute('SELECT * FROM pantry ORDER BY updated_at DESC, id DESC LIMIT ?', (limit,)).fetchall()
+        return {'items': [dict(row) for row in rows]}
+
+
+@router.post('/api/pantry', status_code=201)
+async def create_pantry(payload: PantryCreate):
+    values = payload.model_dump()
+    with closing(db.connect()) as conn:
+        try:
+            with conn:
+                cursor = conn.execute('INSERT INTO pantry (' + ','.join(values) + ') VALUES (' + ','.join('?' for _ in values) + ')', tuple(values.values()))
+            return _get(conn, cursor.lastrowid)
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(409, '名称已存在') from exc
+
+
+@router.post('/api/pantry/label')
+async def label_draft(photo: UploadFile = File(...)):
+    data = await photo.read()
+    if len(data) > storage.MAX_UPLOAD_BYTES:
+        raise HTTPException(413, '图片不能大于 20 MB')
+    try:
+        suffix = storage._detect_extension(data)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / ('label' + suffix)
+            path.write_bytes(data)
+            result = label_ocr.read_label(path)
+    except (storage.StorageError, ValueError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    result['warnings'].append('本地 OCR 读数，保存前请核对')
+    return result
+
+
+@router.put('/api/pantry/{pantry_id}')
+async def update_pantry(pantry_id: int, payload: PantryUpdate):
+    values = payload.model_dump(exclude_unset=True)
+    if any(values.get(key, False) is None for key in ('name', 'kcal100', 'protein100', 'fat100', 'carb100', 'default_g', 'source')):
+        raise HTTPException(422, '必填字段不能为 null')
+    with closing(db.connect()) as conn:
+        _get(conn, pantry_id)
+        try:
+            with conn:
+                assignments = [key + '=?' for key in values]
+                assignments.append("updated_at=datetime('now','localtime')")
+                conn.execute('UPDATE pantry SET ' + ','.join(assignments) + ' WHERE id=?', (*values.values(), pantry_id))
+            return _get(conn, pantry_id)
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(409, '名称已存在') from exc
+
+
+@router.delete('/api/pantry/{pantry_id}', status_code=204)
+async def delete_pantry(pantry_id: int):
+    with closing(db.connect()) as conn:
+        _get(conn, pantry_id)
+        with conn:
+            conn.execute('DELETE FROM pantry WHERE id=?', (pantry_id,))
+
+
+@router.post('/api/pantry/{pantry_id}/photo')
+async def pantry_photo(pantry_id: int, photo: UploadFile = File(...)):
+    with closing(db.connect()) as conn:
+        _get(conn, pantry_id)
+        try:
+            key, _ = storage.save_upload(await photo.read(), datetime.now())
+        except storage.StorageError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        with conn:
+            conn.execute("UPDATE pantry SET photo_key=?, updated_at=datetime('now','localtime') WHERE id=?", (key, pantry_id))
+        return _get(conn, pantry_id)

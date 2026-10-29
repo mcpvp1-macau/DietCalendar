@@ -29,6 +29,16 @@ CREATE TABLE IF NOT EXISTS foods (
  fat100 REAL NOT NULL, carb100 REAL NOT NULL, fiber100 REAL DEFAULT 0,
  default_g INTEGER DEFAULT 100, source TEXT NOT NULL, verified INTEGER DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS pantry (
+ id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, alias TEXT DEFAULT '',
+ category TEXT DEFAULT '', kcal100 REAL NOT NULL, protein100 REAL NOT NULL DEFAULT 0,
+ fat100 REAL NOT NULL DEFAULT 0, carb100 REAL NOT NULL DEFAULT 0,
+ fiber100 REAL DEFAULT 0, default_g REAL NOT NULL DEFAULT 100,
+ serving_label TEXT DEFAULT '', source TEXT NOT NULL DEFAULT 'MANUAL',
+ photo_key TEXT, note TEXT DEFAULT '',
+ created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+ updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
 CREATE TABLE IF NOT EXISTS meals (
  id INTEGER PRIMARY KEY, eaten_at TEXT NOT NULL,
  slot TEXT CHECK(slot IN ('breakfast','lunch','dinner','snack')),
@@ -43,7 +53,7 @@ CREATE TABLE IF NOT EXISTS items (
  food_id INTEGER REFERENCES foods(id), name_raw TEXT NOT NULL, name_norm TEXT NOT NULL,
  grams REAL NOT NULL, method TEXT DEFAULT '', kcal REAL NOT NULL, protein REAL NOT NULL,
  fat REAL NOT NULL, carb REAL NOT NULL, is_oil INTEGER DEFAULT 0,
- confidence REAL DEFAULT 0, user_edited INTEGER DEFAULT 0, manual INTEGER DEFAULT 0
+ confidence REAL DEFAULT 0, user_edited INTEGER DEFAULT 0, manual INTEGER DEFAULT 0, rough INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS aliases (
  id INTEGER PRIMARY KEY, raw_name TEXT UNIQUE NOT NULL,
@@ -102,7 +112,9 @@ def init_db() -> None:
             item_columns = {row["name"] for row in conn.execute("PRAGMA table_info(items)")}
             if "manual" not in item_columns:
                 conn.execute("ALTER TABLE items ADD COLUMN manual INTEGER DEFAULT 0")
-            conn.execute("PRAGMA user_version=3")
+            if "rough" not in item_columns:
+                conn.execute("ALTER TABLE items ADD COLUMN rough INTEGER DEFAULT 0")
+            conn.execute("PRAGMA user_version=5")
             if conn.execute("SELECT COUNT(*) FROM foods").fetchone()[0] == 0:
                 load_seed_foods(conn)
     finally:

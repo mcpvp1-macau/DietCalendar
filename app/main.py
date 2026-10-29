@@ -24,6 +24,7 @@ from app.routers.calendar import router as calendar_router
 from app.routers.export import router as export_router
 from app.routers.foods import router as foods_router
 from app.routers.meals import router as meals_router
+from app.routers.pantry import router as pantry_router
 from app.routers.stats import router as stats_router
 
 
@@ -100,6 +101,7 @@ def create_app() -> FastAPI:
     application.include_router(calendar_router)
     application.include_router(stats_router)
     application.include_router(foods_router)
+    application.include_router(pantry_router)
     application.include_router(export_router)
 
     static_dir = Path(__file__).parent / "static"

@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 
 from app import db
 from app.auth import require_user
-from app.schemas import ItemOut, MealOut, MealPatch
+from app.schemas import ItemOut, MealOut, MealPatch, QuickMeal
 from app.services import nutrition, storage, vision
 
 
@@ -152,8 +152,8 @@ def _process_meal(meal_id: int, photo_key: str) -> None:
                     conn.execute(
                         """INSERT INTO items
                         (meal_id, food_id, name_raw, name_norm, grams, method, kcal,
-                         protein, fat, carb, is_oil, confidence, user_edited)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)""",
+                         protein, fat, carb, is_oil, confidence, rough, user_edited)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)""",
                         (
                             meal_id,
                             item.get("food_id"),
@@ -167,6 +167,7 @@ def _process_meal(meal_id: int, photo_key: str) -> None:
                             _number(item.get("carb")),
                             int(bool(item.get("is_oil", False))),
                             _number(item.get("confidence")),
+                            int(bool(item.get("rough", False))),
                         ),
                     )
                 conn.execute(
@@ -220,6 +221,73 @@ async def list_meals() -> list[MealResponse]:
             _meal_dict(row, conn.execute("SELECT * FROM items WHERE meal_id=? ORDER BY id", (row["id"],)).fetchall())
             for row in rows
         ]
+    finally:
+        conn.close()
+
+
+@router.post("/api/meals/quick", dependencies=[Depends(require_user)])
+async def quick_meal(payload: QuickMeal) -> MealResponse:
+    when = payload.eaten_at or datetime.now()
+    selected_slot = _slot_for(when, payload.slot)
+    conn = db.connect()
+    try:
+        with conn:
+            cursor = conn.execute(
+                "INSERT INTO meals (eaten_at, slot, note, status) VALUES (?, ?, ?, 'confirmed')",
+                (when.isoformat(), selected_slot, payload.note),
+            )
+            meal_id = cursor.lastrowid
+            for item in payload.items:
+                record = None
+                food_id = None
+                if item.pantry_id is not None:
+                    record = conn.execute("SELECT * FROM pantry WHERE id=?", (item.pantry_id,)).fetchone()
+                    if record is None:
+                        raise HTTPException(404, "储藏库条目不存在")
+                elif item.food_id is not None:
+                    record = conn.execute("SELECT * FROM foods WHERE id=?", (item.food_id,)).fetchone()
+                    if record is None:
+                        raise HTTPException(404, "食物不存在")
+                    food_id = item.food_id
+                if record is not None:
+                    name = record["name"]
+                    nutrients = [item.grams * (record[key] or 0) / 100 for key in
+                                 ("kcal100", "protein100", "fat100", "carb100")]
+                else:
+                    nutrients = [item.kcal, item.protein, item.fat, item.carb]
+                    if any(value is None for value in nutrients):
+                        raise HTTPException(422, "手动条目需要全部营养数值")
+                    name = item.name or "未命名"
+                conn.execute(
+                    """INSERT INTO items (meal_id, food_id, name_raw, name_norm, grams,
+                       kcal, protein, fat, carb, confidence, user_edited, manual)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)""",
+                    (meal_id, food_id, name, name, item.grams, *nutrients, int(record is None or item.pantry_id is not None)),
+                )
+            rows = conn.execute("SELECT * FROM items WHERE meal_id=? ORDER BY id", (meal_id,)).fetchall()
+            total = sum(row["kcal"] for row in rows)
+            protein = sum(row["protein"] for row in rows)
+            conn.execute("UPDATE meals SET est_kcal=?, est_kcal_low=?, est_kcal_high=?, est_protein=? WHERE id=?",
+                         (total, total * 0.85, total * 1.15, protein, meal_id))
+        return _meal_dict(_get_active_meal(conn, meal_id), rows)
+    finally:
+        conn.close()
+
+
+@router.post("/api/meals/{meal_id}/photo", dependencies=[Depends(require_user)])
+async def meal_photo(meal_id: int, photo: UploadFile = File(...)) -> MealResponse:
+    conn = db.connect()
+    try:
+        row = _get_active_meal(conn, meal_id)
+        try:
+            photo_key, thumb_key = storage.save_upload(await photo.read(), datetime.fromisoformat(row["eaten_at"]))
+        except storage.StorageError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        with conn:
+            conn.execute("UPDATE meals SET photo_key=?, thumb_key=? WHERE id=?", (photo_key, thumb_key, meal_id))
+        row = _get_active_meal(conn, meal_id)
+        items = conn.execute("SELECT * FROM items WHERE meal_id=? ORDER BY id", (meal_id,)).fetchall()
+        return _meal_dict(row, items)
     finally:
         conn.close()
 
@@ -309,6 +377,7 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                         _number(raw.get("confidence")),
                         int(bool(raw.get("is_oil", False))),
                         int(bool(raw.get("manual", False))),
+                        int(bool(raw.get("rough", False)) and not raw.get("manual") and food is None),
                     )
                 )
             with conn:
@@ -316,19 +385,20 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                 conn.executemany(
                     """INSERT INTO items
                     (meal_id, food_id, name_raw, name_norm, grams, method, kcal, protein,
-                     fat, carb, confidence, is_oil, manual, user_edited)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+                     fat, carb, confidence, is_oil, manual, rough, user_edited)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
                     [(meal_id, *item) for item in replacement],
                 )
         item_rows = conn.execute("SELECT * FROM items WHERE meal_id=? ORDER BY id", (meal_id,)).fetchall()
         total_kcal = sum(_number(item["kcal"]) for item in item_rows)
         total_protein = sum(_number(item["protein"]) for item in item_rows)
+        has_rough = any(item["rough"] for item in item_rows)
         with conn:
             conn.execute(
                 """UPDATE meals SET eaten_at=?, slot=?, note=?, est_kcal=?, est_kcal_low=?,
                    est_kcal_high=?, est_protein=?, status='confirmed' WHERE id=?""",
-                (when.isoformat(), selected_slot, note, total_kcal, total_kcal * 0.85,
-                 total_kcal * 1.15, total_protein, meal_id),
+                (when.isoformat(), selected_slot, note, total_kcal, total_kcal * (0.7 if has_rough else 0.85),
+                 total_kcal * (1.35 if has_rough else 1.15), total_protein, meal_id),
             )
         row = conn.execute("SELECT * FROM meals WHERE id=?", (meal_id,)).fetchone()
         item_rows = conn.execute("SELECT * FROM items WHERE meal_id=? ORDER BY id", (meal_id,)).fetchall()

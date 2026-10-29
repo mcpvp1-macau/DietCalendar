@@ -19,6 +19,8 @@ class ItemIn(BaseModel):
     fat: float | None = None
     carb: float | None = None
     manual: bool = False
+    rough: bool = False
+    is_oil: bool = False
     confidence: float | None = None
     model_config = ConfigDict(extra="ignore")
 
@@ -147,3 +149,21 @@ class TargetOut(BaseModel):
     carb_g: float
     fat_g: float
     effective_from: date
+
+
+class QuickItem(BaseModel):
+    pantry_id: int | None = None
+    food_id: int | None = None
+    name: str | None = None
+    grams: float = Field(gt=0)
+    kcal: float | None = Field(default=None, ge=0)
+    protein: float | None = Field(default=None, ge=0)
+    fat: float | None = Field(default=None, ge=0)
+    carb: float | None = Field(default=None, ge=0)
+
+
+class QuickMeal(BaseModel):
+    eaten_at: datetime | None = None
+    slot: str | None = None
+    note: str = ''
+    items: list[QuickItem] = Field(min_length=1)
