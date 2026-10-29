@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -64,8 +65,10 @@ def _number(value: Any, default: float = 0.0) -> float:
 
 def _meal_items(conn: Any, meal_id: int) -> list[Any]:
     return conn.execute(
-        """SELECT items.*, COALESCE(foods.category, '') AS category
+        """SELECT items.*, COALESCE(foods.category, pantry.category, '') AS category,
+                  pantry.photo_key AS pantry_photo_key, pantry.id AS pantry_id
            FROM items LEFT JOIN foods ON foods.id=items.food_id
+           LEFT JOIN pantry ON substr(items.name_raw, 1, length('__pantry__:' || pantry.id || ':')) = '__pantry__:' || pantry.id || ':'
            WHERE items.meal_id=? ORDER BY items.id""", (meal_id,),
     ).fetchall()
 
@@ -73,6 +76,10 @@ def _meal_items(conn: Any, meal_id: int) -> list[Any]:
 def _meal_dict(row: Any, item_rows: list[Any]) -> dict[str, Any]:
     items = [dict(item) for item in item_rows]
     for item in items:
+        photo_key = item.pop("pantry_photo_key", None)
+        item["thumb_url"] = "/api/media/" + str(photo_key).lstrip("/") if photo_key else None
+        if re.match(r"^__pantry__:\d+:" , item["name_raw"]):
+            item["name_raw"] = item["name_raw"].split(":", 2)[2]
         item["manual"] = int(item["manual"] or 0)
         item["matched"] = item["food_id"] is not None or bool(item["manual"]) or bool(item["is_oil"])
         item["name"] = item["name_norm"]
@@ -271,7 +278,7 @@ async def quick_meal(payload: QuickMeal) -> MealResponse:
                     """INSERT INTO items (meal_id, food_id, name_raw, name_norm, grams,
                        kcal, protein, fat, carb, method, is_oil, confidence, user_edited, manual)
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)""",
-                    (meal_id, food_id, name, name, item.grams, *nutrients, item.method, int(item.is_oil), int(record is None or item.pantry_id is not None)),
+                    (meal_id, food_id, f"__pantry__:{item.pantry_id}:{name}" if item.pantry_id is not None else name, name, item.grams, *nutrients, item.method, int(item.is_oil), int(record is None or item.pantry_id is not None)),
                 )
             rows = _meal_items(conn, meal_id)
             total = sum(row["kcal"] for row in rows)
@@ -395,7 +402,7 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                     protein = _number(raw.get("protein"))
                     fat = _number(raw.get("fat"))
                     carb = _number(raw.get("carb"))
-                replacement.append({"food_id": food_id, "name_raw": name_raw, "name_norm": name_norm,
+                replacement.append({"food_id": food_id, "name_raw": f"__pantry__:{raw['pantry_id']}:{name_norm}" if raw.get("pantry_id") and raw.get("manual") else name_raw, "name_norm": name_norm,
                                     "grams": grams, "method": str(raw.get("method") or ""),
                                     "kcal": kcal, "protein": protein, "fat": fat, "carb": carb,
                                     "confidence": _number(raw.get("confidence")), "is_oil": False,

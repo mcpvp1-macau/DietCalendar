@@ -15,6 +15,7 @@ class ItemIn(BaseModel):
     grams: float = 0
     method: str = ""
     food_id: int | None = None
+    pantry_id: int | None = None
     kcal: float | None = None
     protein: float | None = None
     fat: float | None = None
@@ -39,6 +40,7 @@ class ItemOut(ItemIn):
     is_oil: int = 0
     user_edited: int = 0
     category: str = ""
+    thumb_url: str | None = None
 
 
 class MealOut(BaseModel):

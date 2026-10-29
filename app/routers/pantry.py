@@ -3,6 +3,7 @@ import sqlite3
 import tempfile
 from contextlib import closing
 from datetime import datetime
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import Literal
 
@@ -18,7 +19,11 @@ router = APIRouter(tags=['储藏库'], dependencies=[Depends(require_user)])
 
 class PantryCreate(BaseModel):
     name: str = Field(min_length=1)
-    kcal100: float = Field(ge=0)
+    kcal100: float | None = Field(default=None, ge=0)
+    serving_kcal: float | None = Field(default=None, ge=0)
+    serving_protein: float | None = Field(default=None, ge=0)
+    serving_fat: float | None = Field(default=None, ge=0)
+    serving_carb: float | None = Field(default=None, ge=0)
     alias: str = ''
     category: str = ''
     protein100: float = Field(default=0, ge=0)
@@ -35,6 +40,10 @@ class PantryCreate(BaseModel):
 class PantryUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1)
     kcal100: float | None = Field(default=None, ge=0)
+    serving_kcal: float | None = Field(default=None, ge=0)
+    serving_protein: float | None = Field(default=None, ge=0)
+    serving_fat: float | None = Field(default=None, ge=0)
+    serving_carb: float | None = Field(default=None, ge=0)
     alias: str | None = None
     category: str | None = None
     protein100: float | None = Field(default=None, ge=0)
@@ -46,6 +55,17 @@ class PantryUpdate(BaseModel):
     source: Literal['MANUAL', 'LABEL'] | None = None
     photo_key: str | None = None
     note: str | None = None
+
+
+def _convert(values, grams):
+    for serving, per100 in (('serving_kcal', 'kcal100'), ('serving_protein', 'protein100'),
+                            ('serving_fat', 'fat100'), ('serving_carb', 'carb100')):
+        amount = values.pop(serving, None)
+        if per100 not in values and amount is not None:
+            values[per100] = float(Decimal(str(amount)) * 100 / Decimal(str(grams))) if per100 == 'kcal100' else amount * 100 / grams
+    if 'kcal100' in values and values['kcal100'] is not None:
+        values['kcal100'] = float(Decimal(str(values['kcal100'])).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP))
+    return values
 
 
 def _get(conn, pantry_id):
@@ -70,7 +90,12 @@ async def list_pantry(q: str = '', limit: int = Query(default=50, ge=1, le=100))
 
 @router.post('/api/pantry', status_code=201)
 async def create_pantry(payload: PantryCreate):
-    values = payload.model_dump()
+    values = payload.model_dump(exclude_unset=True)
+    if values.get('kcal100') is None and values.get('serving_kcal') is None:
+        raise HTTPException(422, '请填写热量')
+    if values.get('kcal100') is None:
+        values.pop('kcal100', None)
+    values = _convert(values, values.get('default_g', 100))
     with closing(db.connect()) as conn:
         try:
             with conn:
@@ -104,6 +129,7 @@ async def update_pantry(pantry_id: int, payload: PantryUpdate):
         raise HTTPException(422, '必填字段不能为 null')
     with closing(db.connect()) as conn:
         _get(conn, pantry_id)
+        values = _convert(values, values.get('default_g', 100))
         try:
             with conn:
                 assignments = [key + '=?' for key in values]

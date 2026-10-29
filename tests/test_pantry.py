@@ -102,3 +102,35 @@ def test_quick_food_and_manual(client):
     ]})
     assert response.status_code == 200
     assert response.json()['est_kcal'] == pytest.approx(food['kcal100'] * 1.5 + 40)
+
+
+def test_pantry_serving_values(client):
+    response = client.post('/api/pantry', json={'name': '份量', 'serving_kcal': 250, 'serving_protein': 5, 'default_g': 50})
+    assert response.status_code == 201
+    entry = response.json()
+    assert entry['kcal100'] == 500.0 and entry['protein100'] == 10
+    updated = client.put(f"/api/pantry/{entry['id']}", json={'serving_kcal': 250, 'kcal100': 123.456, 'default_g': 50})
+    assert updated.json()['kcal100'] == 123.5
+    assert client.post('/api/pantry', json={'name': '优先', 'serving_kcal': 250, 'kcal100': 99, 'default_g': 50}).json()['kcal100'] == 99
+    assert client.post('/api/pantry', json={'name': '缺热量'}).status_code == 422
+
+
+def test_quick_pantry_thumbnails_and_legacy(client):
+    photo_entry = client.post('/api/pantry', json={'name': '有图', 'kcal100': 50}).json()
+    plain_entry = client.post('/api/pantry', json={'name': '无图', 'kcal100': 50}).json()
+    buffer = BytesIO()
+    Image.new('RGB', (20, 20)).save(buffer, format='JPEG')
+    assert client.post(f"/api/pantry/{photo_entry['id']}/photo", files={'photo': ('food.jpg', buffer.getvalue(), 'image/jpeg')}).status_code == 200
+    result = client.post('/api/meals/quick', json={'items': [
+        {'pantry_id': photo_entry['id'], 'grams': 100}, {'pantry_id': plain_entry['id'], 'grams': 100},
+        {'name': '有图', 'grams': 100, 'kcal': 50, 'protein': 0, 'fat': 0, 'carb': 0},
+    ]})
+    assert result.status_code == 200
+    meal = result.json()
+    assert meal['items'][0]['thumb_url'].startswith('/api/media/')
+    items = client.get(f"/api/meals/{meal['id']}").json()['items']
+    assert items[0]['thumb_url'].startswith('/api/media/')
+    assert items[1]['thumb_url'] is None and items[2]['thumb_url'] is None
+    updated = client.patch(f"/api/meals/{meal['id']}", json={'items': items})
+    assert updated.status_code == 200
+    assert updated.json()['items'][0]['thumb_url'].startswith('/api/media/')

@@ -31,3 +31,5 @@ html,body{min-height:100dvh;overflow-x:hidden}body{font-size:var(--text-15);line
 
 #view.meal-transition{animation:meal-transition 120ms ease both}#view.meal-transition > *{animation:none}@keyframes meal-transition{from{opacity:.96}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){#view.meal-transition{animation:none}}
+
+.item-thumb{width:28px;height:28px;object-fit:cover;border-radius:6px;flex:none}
