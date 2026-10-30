@@ -108,7 +108,7 @@ function renderCapsule() {
   const others=[...tasks.values()].filter(t=>t!==task&&(t.upload?.running||t.pending||t.failed)).length;
   let label, progress='';
   if(task.upload?.running) {const u=task.upload; label=`上传中 ${u.index+1}/${u.total} · ${u.percent}%`; progress=`<span class="capsule-track"><span style="width:${u.percent}%"></span></span>`;}
-  else if(task.pending) {const photos=(task.meal?.photos||[]).filter(p=>p.role==='recognize'), pending=photos.filter(p=>p.status==='pending'), p=pending[0]; label=`识别中 ${Math.min(photos.length,photos.length-pending.length+1)}/${photos.length} · ${p?seconds(p):0} 秒`;}
+  else if(task.pending) {const photos=(task.meal?.photos||[]).filter(p=>p.role==='recognize'), pending=photos.filter(p=>p.status==='pending'), p=pending[0]; label=`识别中 ${pending.length}/${photos.length} · ${p?seconds(p):0} 秒`;}
   else if(task.failed) label=`${task.failed} 张识别失败 · 点此处理`;
   else label='✓ 已保存';
   capsule.innerHTML=`<span>${esc(label)}${others?` +${others}`:''} ↗</span>${progress}`;
@@ -128,9 +128,9 @@ capsule.addEventListener('pointermove',e=>{if(!capsuleDrag)return; const dx=e.cl
 capsule.addEventListener('pointerup',e=>{if(!capsuleDrag)return; if(capsuleMoved){const r=capsule.getBoundingClientRect();placeCapsule(r.left,r.top,true);} else {const task=[...tasks.values()].find(t=>t.upload?.running||t.pending||t.failed||t.doneUntil>Date.now()); if(task?.id)run(()=>openMeal(task.id));} capsuleDrag=null; e.preventDefault();});
 capsule.addEventListener('pointercancel',()=>{capsuleDrag=null;});
 window.addEventListener('resize',()=>placeCapsule());
-document.addEventListener('visibilitychange',()=>{syncClock(); if(!document.hidden){const h=activeHandoff; if(h && (Date.now()-h.started>=900 || (!capsule.isConnected && !document.querySelector('.result-bar'))))h.finish(); refreshTasks();}});
+document.addEventListener('visibilitychange',()=>{syncClock(); if(!document.hidden){const h=activeHandoff; if(h && (Date.now()-h.started>=900 || (!capsule.isConnected && !document.querySelector('.result-bar'))))h.finish(); if(!resultBar)restoreResult(); refreshTasks();}});
 function updateTask(meal, discover=false) {
-  rememberPhotos(meal); const id=String(meal.id), photos=meal.photos||[], pending=photos.some(p=>p.status==='pending'), failed=photos.filter(p=>p.status==='failed').length;
+  rememberPhotos(meal); const id=String(meal.id), photos=(meal.photos||[]).filter(p=>p.role==='recognize'), pending=photos.some(p=>p.status==='pending'), failed=photos.filter(p=>p.status==='failed').length;
   let task=tasks.get(id); if(!task && !pending && !discover)return; if(!task && !pending)return;
   if(!task){task={id};tasks.set(id,task);} const wasPending=task.pending; task.meal=meal; task.pending=pending; task.failed=failed;
   if((wasPending||task.uploadFinished)&&!pending&&!task.upload?.running) {task.uploadFinished=false; finishTask(task);}
@@ -195,7 +195,7 @@ async function api(url, options={}) {
   const type=response.headers.get('content-type') || '';
   return type.includes('json') ? response.json() : null;
 }
-function run(fn) { Promise.resolve().then(fn).catch(error=>{ if (error.message==='请重新登录') return; showNotice(error.network ? '网络不可用，请检查 Tailscale 连接' : error.message || '操作失败，请稍后再试',()=>run(fn)); }); }
+function run(fn) { return Promise.resolve().then(fn).catch(error=>{ if (error.message==='请重新登录') return; showNotice(error.network ? '网络不可用，请检查 Tailscale 连接' : error.message || '操作失败，请稍后再试',()=>run(fn)); }); }
 function json(method, body) { return {method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}; }
 function setPage(page) { view.classList.remove('meal-transition'); clearTimeout(methodTimer); cleanupPantry(); clearTimeout(state.poll); state.page=page; overlay.hidden=true; renderNav(); syncClock(); refreshTasks(); }
 function icon(name) { return `<svg class="nav-icon" aria-hidden="true"><use href="#icon-${name}"></use></svg>`; }
@@ -793,7 +793,7 @@ view.addEventListener('drop',event=>{if(state.page==='day' && window.innerWidth>
 let touchStartX=0, touchStartY=0, touchItem=null;
 view.addEventListener('touchstart',event=>{touchStartX=event.changedTouches[0].clientX;touchStartY=event.changedTouches[0].clientY;touchItem=event.target.closest('.item');},{passive:true});
 view.addEventListener('touchend',event=>{const dx=event.changedTouches[0].clientX-touchStartX,dy=event.changedTouches[0].clientY-touchStartY; if(Math.abs(dx)>70&&Math.abs(dx)>Math.abs(dy)*1.5) { if(state.page==='calendar') shiftMonth(dx<0?1:-1); else if(state.page==='meal'&&touchItem) touchItem.classList.toggle('swiped',dx<0); }},{passive:true});
-run(calendar);
+run(calendar).then(()=>setTimeout(()=>{if(!resultBar)restoreResult();},0));
 
 if ('serviceWorker' in navigator) {
   let refreshing = false;
@@ -828,4 +828,3 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-restoreResult();
