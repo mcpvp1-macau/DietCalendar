@@ -13,6 +13,7 @@ const state = {page:'calendar', month:monthKey(new Date()), date:dateKey(new Dat
 let noticeTimer;
 let activePicker = null;
 let methodTimer = null;
+let headTimer = null;
 let methodSaving = false;
 
 const capsule=document.createElement('button');
@@ -213,7 +214,7 @@ async function api(url, options={}) {
 }
 function run(fn) { return Promise.resolve().then(fn).catch(error=>{ if (error.message==='请重新登录') return; showNotice(error.network ? '网络不可用，请检查 Tailscale 连接' : error.message || '操作失败，请稍后再试',()=>run(fn)); }); }
 function json(method, body) { return {method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}; }
-function setPage(page) { if(calendarObserver){calendarObserver.disconnect();calendarObserver=null;} if(dayHeadObserver){dayHeadObserver.disconnect();dayHeadObserver=null;} view.classList.remove('meal-transition'); clearTimeout(methodTimer); cleanupPantry(); clearTimeout(state.poll); state.page=page; overlay.hidden=true; renderNav(); renderCapsule(); if(page!=='meal'){if(deferredResults.length){const next=deferredResults.shift();showResult(next.result,next.persist);} handoffNext();} syncClock(); refreshTasks(); }
+function setPage(page) { if(calendarObserver){calendarObserver.disconnect();calendarObserver=null;} view.classList.remove('meal-transition'); clearTimeout(methodTimer); cleanupPantry(); clearTimeout(state.poll); state.page=page; overlay.hidden=true; renderNav(); renderCapsule(); updateStickyHeads(); if(page!=='meal'){if(deferredResults.length){const next=deferredResults.shift();showResult(next.result,next.persist);} handoffNext();} syncClock(); refreshTasks(); }
 function icon(name) { return `<svg class="nav-icon" aria-hidden="true"><use href="#icon-${name}"></use></svg>`; }
 function renderNav() { nav.hidden=state.page==='meal'; nav.innerHTML=`<button data-nav="calendar" class="${state.page==='calendar'||state.page==='day'?'active':''}">${icon('calendar')}<span>日历</span></button><button data-nav="stats" class="${state.page==='stats'?'active':''}">${icon('stats')}<span>统计</span></button><button class="add fab" data-action="add-meal" aria-label="添加一餐">${icon('plus')}</button><button data-nav="pantry" class="${state.page==='pantry'?'active':''}">${icon('pantry')}<span>储藏库</span></button><button data-nav="settings" class="${state.page==='settings'?'active':''}">${icon('settings')}<span>设置</span></button>`; }
 
@@ -239,16 +240,18 @@ function updateCalendarSticky() {
   });
   calendarObserver.observe(sentinel);
 }
-let dayHeadObserver;
-function updateDayHead() {
-  const head=view.querySelector('.day-head'), sentinel=view.querySelector('.day-head-sentinel');
-  if(dayHeadObserver) { dayHeadObserver.disconnect(); dayHeadObserver=null; }
-  if(!head || !sentinel)return;
-  dayHeadObserver=new IntersectionObserver(([entry])=>{
-    head.classList.toggle('stuck',!entry.isIntersecting && entry.boundingClientRect.bottom<=0);
-  });
-  dayHeadObserver.observe(sentinel);
+function updateStickyHeads() {
+  clearTimeout(headTimer);
+  headTimer=setTimeout(()=>{
+    for(const sel of ['.day-head','.meal-head']) {
+      const el=view.querySelector(sel);
+      if(!el)continue;
+      const naturalTop=el.getBoundingClientRect().top+window.scrollY;
+      el.classList.toggle('stuck',window.scrollY>naturalTop-1);
+    }
+  },60);
 }
+window.addEventListener('scroll',updateStickyHeads,{passive:true});
 function energyPercentages(values) {
   const energy=values.map((v,i)=>Math.max(0,Number.isFinite(Number(v))?Number(v):0)*[4,9,4][i]), total=energy.reduce((a,b)=>a+b,0);
   if(!total)return [0,0,0];
@@ -276,8 +279,8 @@ async function dayPage() {
   state.targets=targets; state.expenditure=(expData.days||[]).find(d=>d.date===date)||null; state.weight=(weightData.days||[]).find(d=>d.date===date)||null;
   const d=localDate(date), exp=state.expenditure, weight=state.weight, difference=summary.expenditure_kcal==null?null:Number(summary.expenditure_kcal)-Number(summary.intake_kcal||0);
   const groups=Object.entries(slots).map(([key,label])=>{ const list=meals.filter(m=>(m.slot in slots ? m.slot : 'snack')===key); return list.length?`<section class="section"><h2 class="section-title">${label}</h2>${list.map(m=>`<button class="card meal-card" data-meal="${esc(m.id)}">${image(m.thumb_url,'thumb')}<span class="meal-info"><strong>${kcal(m.totals?.kcal ?? m.est_kcal)} kcal · 蛋白 ${protein(m.totals?.protein ?? m.est_protein)} g</strong><small>${localTime(m.eaten_at)}${m.status==='pending'?' · 识别中':m.status==='failed'?' · 识别失败':''}</small></span><span class="muted">›</span></button>`).join('')}</section>`:''; }).join('');
-  view.innerHTML=`<div class="day-head-sentinel" aria-hidden="true"></div><div class="day-head"><div class="row"><button class="icon-button" data-nav="calendar" aria-label="返回日历">‹</button><h1>${d.getMonth()+1}月${d.getDate()}日</h1></div></div><div class="card section summary-card"><div class="day-summary"><div><span class="small muted">摄入</span><strong>${summary.intake_kcal==null?'—':kcal(summary.intake_kcal)}</strong><small>kcal</small></div><button data-action="expenditure-edit"><span class="small muted">消耗</span><strong>${summary.expenditure_kcal==null?'—':kcal(summary.expenditure_kcal)}</strong>${summary.expenditure_partial?`<small>截至 ${esc(exp?.last_sample_at || '未知')}</small>`:''}<small>${exp?sourceLabel(exp.source)+' · ':''}点此修改</small></button><div><span class="small muted">还能吃</span><strong>${summary.remaining_kcal==null?'—':signed(summary.remaining_kcal)}</strong><small>kcal</small></div></div><p class="sub ${difference==null?'':difference>=0?'balance-good':'balance-bad'}">差额（消耗−摄入） ${difference==null?'—':signed(difference,true)+' kcal'}</p><p class="sub">${summary.target_mode==='deficit'?`动态目标：消耗 −${kcal(targets.deficit_kcal ?? 500)}`:`固定目标 ${kcal(targets.kcal)}`}</p><p class="sub">蛋白 ${protein(day?.protein)} / ${protein(targets.protein_g)} g</p></div>${compositionCard(summary)}<div class="card weight-card"><span>体重 ${weight?`${Number(weight.kg).toFixed(1)} kg · ${sourceLabel(weight.source)}`:'暂无记录'}</span><button class="text-button" data-action="weight-edit">记录</button></div>${groups || '<div class="empty-state"><div class="empty-icon">◌</div><p>今天还没有记录</p><button class="primary" data-action="add-meal">添加这一餐</button><p class="sub" id="drop-hint" hidden>把照片拖到这里</p></div>'}`;
-  updateDayHead();
+  view.innerHTML=`<div class="day-head"><div class="row"><button class="icon-button" data-nav="calendar" aria-label="返回日历">‹</button><h1>${d.getMonth()+1}月${d.getDate()}日</h1></div></div><div class="card section summary-card"><div class="day-summary"><div><span class="small muted">摄入</span><strong>${summary.intake_kcal==null?'—':kcal(summary.intake_kcal)}</strong><small>kcal</small></div><button data-action="expenditure-edit"><span class="small muted">消耗</span><strong>${summary.expenditure_kcal==null?'—':kcal(summary.expenditure_kcal)}</strong>${summary.expenditure_partial?`<small>截至 ${esc(exp?.last_sample_at || '未知')}</small>`:''}<small>${exp?sourceLabel(exp.source)+' · ':''}点此修改</small></button><div><span class="small muted">还能吃</span><strong>${summary.remaining_kcal==null?'—':signed(summary.remaining_kcal)}</strong><small>kcal</small></div></div><p class="sub ${difference==null?'':difference>=0?'balance-good':'balance-bad'}">差额（消耗−摄入） ${difference==null?'—':signed(difference,true)+' kcal'}</p><p class="sub">${summary.target_mode==='deficit'?`动态目标：消耗 −${kcal(targets.deficit_kcal ?? 500)}`:`固定目标 ${kcal(targets.kcal)}`}</p><p class="sub">蛋白 ${protein(day?.protein)} / ${protein(targets.protein_g)} g</p></div>${compositionCard(summary)}<div class="card weight-card"><span>体重 ${weight?`${Number(weight.kg).toFixed(1)} kg · ${sourceLabel(weight.source)}`:'暂无记录'}</span><button class="text-button" data-action="weight-edit">记录</button></div>${groups || '<div class="empty-state"><div class="empty-icon">◌</div><p>今天还没有记录</p><button class="primary" data-action="add-meal">添加这一餐</button><p class="sub" id="drop-hint" hidden>把照片拖到这里</p></div>'}`;
+  updateStickyHeads();
   const hint=view.querySelector('#drop-hint'); if(hint) hint.hidden=window.innerWidth<=640;
 }
 function normalizeItem(i) { const grams=Number(i.grams)||0; return {...i,is_oil:!!i.is_oil,grams,baseGrams:grams,baseKcal:Number(i.kcal)||0,baseProtein:Number(i.protein)||0,baseFat:Number(i.fat)||0,baseCarb:Number(i.carb)||0}; }
@@ -308,8 +311,8 @@ function renderMeal() {
   else content=`${duplicate?`<div class="warning">有 ${duplicate} 项来自不同照片但名称相同，可能是重复，请自行删除多余的一条</div>`:''}${unmatched?`<div class="warning">${unmatched} 项没匹配到食物库，已按类别粗估，点名称可替换成准确食物</div>`:''}<div class="row between"><h2 id="food-details">食物明细</h2><div class="meal-heading-right">${m.oil_mode!=='auto'?'<button class="text-button" data-action="oil-auto">恢复自动</button>':''}<strong class="meal-nutrition-kcal">${kcal(sum.kcal)} kcal</strong></div></div>${mealNutrition()}<div id="items">${state.items.map((i,index)=>{const v=itemValues(i);return `<div class="item"><div class="item-main"><span class="${i.matched===false && !i.manual && !i.is_oil?'unmatched':'muted'}">${i.matched===false && !i.manual && !i.is_oil?'●':''}</span>${i.thumb_url?image(i.thumb_url,'item-thumb','食物照片'):''}<button class="item-name" ${i.is_oil?'disabled':`data-replace="${index}"`}>${esc(i.name_norm || i.name_raw || '选择食物')}</button><input aria-label="克数" type="number" min="0" step="10" value="${esc(i.grams)}" data-grams="${index}"><span class="small muted">g</span>${hidesMethod(i)?'<span class="method-placeholder small muted">—</span>':`<select aria-label="烹饪方法" data-method="${index}">${methods.map(method=>`<option ${i.method===method?'selected':''}>${method}</option>`).join('')}</select>`}<button class="icon-button" data-edit="${index}" aria-label="编辑营养数据">✎</button><button class="remove" data-remove="${index}" aria-label="删除食物">×</button></div><div class="item-meta">${kcal(v.kcal)} kcal · 蛋白 ${protein(v.protein)} g${itemBadges(i)}</div></div>`;}).join('')}</div><button class="text-button section" data-action="add-food">＋ 添加食物</button>`;
   const low=m.est_kcal_low, high=m.est_kcal_high;
   const [, month, day]=String(m.eaten_at).slice(0,10).split('-');
-  view.innerHTML=`<div class="meal-head-sentinel" aria-hidden="true"></div><div class="meal-head"><div class="row between"><button class="icon-button" data-action="back-day" aria-label="返回当天">‹</button><h2>餐食详情</h2><button class="text-button danger" data-action="delete-ask">删除这一餐</button></div><div class="meal-time"><span>${Number(month)}月${Number(day)}日 · ${esc(localTime(m.eaten_at))}</span><button class="icon-button" data-action="meal-time" aria-label="修改用餐时间">✎</button></div></div><div id="delete-confirm"></div>${photos.length?`<div class="photo-strip">${photos.map((p,i)=>`<div class="photo-tile"><button class="photo-open" data-photo-open="${i}">${image(p.thumb_url||p.photo_url,'photo-thumb')}<span ${p.status==='pending'?`data-pending-photo="${esc(p.id)}"`:``} class="photo-badge ${p.status==='pending'?'photo-warn':p.status==='failed'?'photo-bad':''}">${p.role==='archive'?'仅存档':p.status==='pending'?badgeText(p):p.status==='failed'?'失败':`已识别 ${Number(p.result_count)||0} 项`}</span></button><button class="photo-menu" data-photo-menu="${i}" aria-label="照片操作">⋯</button></div>`).join('')}</div>`:m.photo_url?image(m.photo_url,'meal-photo'):''}<div id="photo-upload-status"></div>${processing?`<p class="sub">识别中 ${recognized.length-processing}/${recognized.length}</p>`:''}<button class="text-button" data-action="meal-photo">＋ 添加照片</button>${content}${!pending&&!failed&&!processing?`<div class="save-bar"><div><strong>${kcal(m.est_kcal)} kcal</strong><small>${low!=null&&high!=null?`区间 ${kcal(low)}–${kcal(high)} · `:''}蛋白 ${protein(m.est_protein)} g</small></div><button class="primary" data-action="save-meal">保存</button></div>`:''}`;
-  updateMealHead();
+  view.innerHTML=`<div class="meal-head"><div class="row between"><button class="icon-button" data-action="back-day" aria-label="返回当天">‹</button><h2>餐食详情</h2><button class="text-button danger" data-action="delete-ask">删除这一餐</button></div><div class="meal-time"><span>${Number(month)}月${Number(day)}日 · ${esc(localTime(m.eaten_at))}</span><button class="icon-button" data-action="meal-time" aria-label="修改用餐时间">✎</button></div></div><div id="delete-confirm"></div>${photos.length?`<div class="photo-strip">${photos.map((p,i)=>`<div class="photo-tile"><button class="photo-open" data-photo-open="${i}">${image(p.thumb_url||p.photo_url,'photo-thumb')}<span ${p.status==='pending'?`data-pending-photo="${esc(p.id)}"`:``} class="photo-badge ${p.status==='pending'?'photo-warn':p.status==='failed'?'photo-bad':''}">${p.role==='archive'?'仅存档':p.status==='pending'?badgeText(p):p.status==='failed'?'失败':`已识别 ${Number(p.result_count)||0} 项`}</span></button><button class="photo-menu" data-photo-menu="${i}" aria-label="照片操作">⋯</button></div>`).join('')}</div>`:m.photo_url?image(m.photo_url,'meal-photo'):''}<div id="photo-upload-status"></div>${processing?`<p class="sub">识别中 ${recognized.length-processing}/${recognized.length}</p>`:''}<button class="text-button" data-action="meal-photo">＋ 添加照片</button>${content}${!pending&&!failed&&!processing?`<div class="save-bar"><div><strong>${kcal(m.est_kcal)} kcal</strong><small>${low!=null&&high!=null?`区间 ${kcal(low)}–${kcal(high)} · `:''}蛋白 ${protein(m.est_protein)} g</small></div><button class="primary" data-action="save-meal">保存</button></div>`:''}`;
+  updateStickyHeads();
   updatePhotoUploadUI();
 }
 function hidesMethod(i) { return i.is_oil === true || i.category === '油/调味'; }
@@ -327,17 +330,6 @@ async function saveMethod(mealId, oilMode, notice) {
   } finally { methodSaving=false; controls.forEach(el=>{if(el.isConnected)el.disabled=false;}); }
 }
 function sheet(html) { cleanupPantry(); overlay.hidden=false; overlay.innerHTML=`<div class="backdrop"><div class="sheet" role="dialog" aria-modal="true"><div class="sheet-handle" aria-hidden="true"></div>${html}</div></div>`; }
-let mealHeadObserver;
-function updateMealHead() {
-  const head=view.querySelector('.meal-head'), sentinel=view.querySelector('.meal-head-sentinel');
-  if(mealHeadObserver) { mealHeadObserver.disconnect(); mealHeadObserver=null; }
-  if(!head || !sentinel)return;
-  mealHeadObserver=new IntersectionObserver(([entry])=>{
-    const safeAreaTop=parseFloat(getComputedStyle(head).top)||0;
-    head.classList.toggle('stuck',!entry.isIntersecting && entry.boundingClientRect.bottom<=safeAreaTop);
-  });
-  mealHeadObserver.observe(sentinel);
-}
 function mealTimeSheet() { sheet(`<div class="sheet-head"><h2>修改用餐时间</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><form id="meal-time-form" class="form-grid section"><label class="field wide">时间<input name="time" type="time" value="${esc(localTime(state.meal.eaten_at))}" required></label><button class="primary wide" type="submit">保存</button></form>`); }
 function expenditureSheet(mode) {
   const e=state.expenditure, split=mode ? mode==='split' : e?.basal_kcal!=null && e?.active_kcal!=null;
