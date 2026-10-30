@@ -52,11 +52,14 @@ html,body{min-height:100dvh;overflow-x:hidden}body{font-size:var(--text-15);line
 .meal-pantry-row small{margin-top:2px;font-size:12px}
 .meal-pantry-plus{font-size:22px;color:var(--ok)}
 
-.composition-body{display:flex;align-items:center;gap:14px;margin-top:10px}
-.composition-ring{position:relative;width:96px;height:96px;flex:none}
-.composition-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.2}
-.composition-center strong{font-size:18px}.composition-center small{font-size:11px;color:var(--muted)}
-.composition-rows{flex:1;min-width:0;display:grid;gap:10px}
-.composition-row{display:flex;align-items:center;gap:8px;font-size:12px;white-space:nowrap}
-.composition-row>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.composition-track{height:6px;width:96px;flex:0 0 96px;margin-left:auto;background:var(--line);border-radius:6px;overflow:hidden}
-.composition-track span{display:block;height:6px;border-radius:6px}
+.composition-card{border-radius:12px;box-shadow:none;animation:none!important}
+.composition-card h2{font-size:18px}
+.composition-body{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.composition-column{text-align:center;min-width:0}
+.composition-ring{position:relative;width:72px;height:72px;margin:auto}
+.composition-ring svg{display:block}
+.composition-center{position:absolute;inset:0;display:flex;align-items:baseline;justify-content:center;align-content:center;flex-wrap:wrap;gap:2px;line-height:1;font-variant-numeric:tabular-nums}
+.composition-center strong{font-size:15px;font-weight:600}.composition-center small{font-size:9px;color:var(--muted)}
+.composition-name{font-size:11px;color:var(--muted)}
+.composition-target{font-size:10px;color:var(--muted)}
+.composition-energy{margin-top:6px;font-size:11px;color:var(--muted);white-space:nowrap}

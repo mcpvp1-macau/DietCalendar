@@ -93,14 +93,10 @@ function energyPercentages(values) {
 function compositionCard(summary) {
   const targets=summary.targets||{}, keys=['protein_g','fat_g','carb_g'], names=['蛋白','脂肪','碳水'], colors=['var(--ok)','var(--warn)','var(--blue)'];
   const values=keys.map(k=>Math.max(0,Number.isFinite(Number(summary[k]))?Number(summary[k]):0));
-  if(!values.some(Boolean))return '';
-  const percentages=energyPercentages(values), energy=values.map((v,i)=>v*[4,9,4][i]), total=energy.reduce((a,b)=>a+b,0), circumference=2*Math.PI*43, gap=circumference/60+10;
-  let offset=0;
-  const circles=energy.map((v,i)=>{const length=v/total*circumference, dash=Math.max(0,length-gap), circle=dash?`<circle cx="48" cy="48" r="43" fill="none" stroke="${colors[i]}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${dash} ${circumference-dash}" stroke-dashoffset="${-offset-gap/2}"/>`:''; offset+=length; return circle;}).join('');
-  const validDelta=Number(targets.kcal)>0 && summary.expenditure_kcal!=null && Number.isFinite(Number(summary.expenditure_kcal)) && summary.intake_kcal!=null && Number.isFinite(Number(summary.intake_kcal));
-  const delta=validDelta?Number(summary.intake_kcal)-Number(summary.expenditure_kcal):null;
-  const rows=keys.map((key,i)=>{const target=Number(targets[key]), ratio=target>0?values[i]/target:0, color=ratio>=1.1?'var(--bad)':ratio>=0.9?'var(--ok)':'var(--blue)', amount=Number(values[i].toFixed(1)), goal=Number.isFinite(target)&&target>0?` / ${target}`:''; return `<div class="composition-row"><span>${names[i]} ${amount}${goal} g · ${percentages[i]}%</span>${goal?`<div class="composition-track"><span style="width:${Math.min(1,Math.max(0,ratio))*100}%;background:${color}"></span></div>`:''}</div>`;}).join('');
-  return `<section class="card section composition-card"><h2>今日构成</h2><div class="composition-body"><div class="composition-ring"><svg width="96" height="96" viewBox="0 0 96 96" aria-label="营养素供能占比" style="transform:rotate(-90deg)">${circles}</svg><div class="composition-center">${delta==null?'<strong>差额</strong><small>—</small>':`<strong>${signed(delta,true)}</strong><small>${delta<0?'赤字':'盈余'}</small>`}</div></div><div class="composition-rows">${rows}</div></div></section>`;
+  const percentages=energyPercentages(values);
+  const columns=keys.map((key,i)=>{const target=Number(targets[key]), valid=Number.isFinite(target)&&target>0, ratio=valid?Math.min(values[i]/target,1):0, color=valid&&values[i]>target?'var(--bad)':colors[i]; return `<div class="composition-column"><div class="composition-ring"><svg width="72" height="72" viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="32.5" fill="none" stroke="var(--line)" stroke-width="7"/>${ratio>0?`<circle cx="36" cy="36" r="32.5" fill="none" stroke="${color}" stroke-width="7" stroke-linecap="round" pathLength="100" stroke-dasharray="${ratio*100} 100" transform="rotate(-90 36 36)"/>`:''}</svg><div class="composition-center"><strong>${Math.round(values[i])}</strong><small>g</small></div></div><div class="composition-name">${names[i]}</div><div class="composition-target">${valid?`${target} g`:'未设目标'}</div></div>`;}).join('');
+  const energy=values.some(Boolean)?`供能 ${names.map((name,i)=>`${name} ${percentages[i]}%`).join(' · ')}`:'今日还没有营养素记录';
+  return `<section class="card section composition-card"><h2>今日构成</h2><div class="composition-body">${columns}</div><div class="composition-energy">${energy}</div></section>`;
 }
 async function dayPage() {
   setPage('day'); loading(); const date=state.date;
