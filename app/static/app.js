@@ -166,6 +166,25 @@ function lineChart(dates, lines, unit) {
 }
 function editItem(index) { const i=state.items[index], v=itemValues(i); sheet(`<div class="sheet-head"><h2>编辑食物</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><form id="item-form" data-index="${index}" class="form-grid section"><label class="field wide">名称<input name="name" value="${esc(i.name_raw || i.name_norm || '')}" required></label>${[['grams','克数',i.grams],['kcal','热量 kcal',v.kcal],['protein','蛋白 g',v.protein],['fat','脂肪 g',v.fat],['carb','碳水 g',v.carb]].map(([n,l,value])=>`<label class="field">${l}<input name="${n}" type="number" min="0" step="any" value="${esc(value)}" required></label>`).join('')}<p class="small muted wide">手改后不再按食物库换算</p><button class="primary wide" type="submit">保存</button></form>`); }
 function foodSheet(replace=null) { state.replace=replace; sheet(`<div class="sheet-head"><h2>${replace===null?'添加食物':'替换食物'}</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><input class="search" id="food-search" placeholder="搜索食物" autocomplete="off"><div id="food-results" class="muted small">输入名称搜索食物库</div><button class="text-button section" data-action="create-food">没找到？自建食物</button>`); overlay.querySelector('#food-search').focus(); }
+async function foodSourceSheet() {
+  const data=await api('/api/pantry?limit=100'); if(state.page!=='meal')return;
+  const n=(data.items||[]).length;
+  sheet(`<div class="source-sheet"><div class="sheet-head"><h2>添加食物</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><div class="source-cards"><button class="source-card" data-action="food-library"><span class="source-icon">🔍</span><span><strong>搜索食物库</strong><small>公共成分表 · 按 100 g 换算</small></span></button><button class="source-card" data-action="meal-pantry" ${n?'':'disabled'}><span class="source-icon">📦</span><span><strong>从储藏库选择</strong><small>${n?`你自己存的 ${n} 条`:'储藏库还是空的，去设置页添加'}</small></span></button></div><button class="text-button source-custom" data-action="meal-custom">＋ 自建食物（只记这一次）</button></div>`);
+}
+function mealPantrySheet() {
+  sheet(`<div class="sheet-head"><h2>从储藏库选择</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><input class="search" id="meal-pantry-search" placeholder="搜索储藏库" autocomplete="off"><div id="meal-pantry-results" class="meal-pantry-results"></div>`);
+  run(()=>searchMealPantry('',++state.pantrySeq));
+}
+async function searchMealPantry(q,seq) {
+  const data=await api(`/api/pantry?q=${encodeURIComponent(q)}&limit=100`), results=overlay.querySelector('#meal-pantry-results');
+  if(seq!==state.pantrySeq||overlay.hidden||!results)return;
+  results.items=data.items||[]; results.innerHTML=results.items.map((f,i)=>`<button class="food-result meal-pantry-row" data-meal-pantry-index="${i}">${f.photo_key?image('/api/media/'+encodeURIComponent(f.photo_key),'item-thumb','食物照片'):''}<span class="meal-pantry-info"><strong>${esc(f.name)}</strong><small>${esc(f.kcal100)} kcal/100g · 蛋白 ${esc(f.protein100)} g</small></span><span class="meal-pantry-plus">＋</span></button>`).join('')||'<span class="muted small">没有找到食物</span>';
+}
+function chooseMealPantry(f) {
+  const grams=Number(f.default_g)||100, item={pantry_id:f.id,name_raw:f.name,name_norm:f.name,grams,method:'其他',manual:true,confidence:1,thumb_url:f.photo_key?'/api/media/'+encodeURIComponent(f.photo_key):''};
+  for(const key of ['kcal','protein','fat','carb'])item[key]=(Number(f[key+'100'])||0)*grams/100;
+  state.items.push(normalizeItem(item)); overlay.hidden=true; renderMeal();
+}
 async function searchFoods(q, seq) { const data=await api(`/api/foods/search?q=${encodeURIComponent(q)}&limit=20`); if(seq!==state.searchSeq||overlay.hidden||!overlay.querySelector('#food-results'))return; const results=overlay.querySelector('#food-results'); results.innerHTML=(data.items||[]).map((f,i)=>`<button class="food-result" data-food-index="${i}"><strong>${esc(f.name)}</strong><small>${esc(f.category || '未分类')} · ${kcal(f.kcal100)} kcal/100g · 默认 ${kcal(f.default_g)} g<br>按 100 g 数据换算</small></button>`).join('') || '没有找到食物'; results.foods=data.items||[]; }
 async function chooseFood(f) { if(f.fat100==null || f.carb100==null) f={...f,...await api(`/api/foods/${encodeURIComponent(f.id)}/nutrition`)}; const old=state.replace===null?null:state.items[state.replace], grams=old ? Number(old.grams)||0 : Number(f.default_g)||100; const item=normalizeItem({name_raw:f.name,name_norm:f.name,food_id:f.id,category:f.category || '',grams,method:old?.method || '其他',kcal:(Number(f.kcal100)||0)*grams/100,protein:(Number(f.protein100)||0)*grams/100,fat:(Number(f.fat100)||0)*grams/100,carb:(Number(f.carb100)||0)*grams/100,confidence:1,manual:false,rough:false,matched:true}); if(state.replace===null)state.items.push(item);else state.items[state.replace]=item; overlay.hidden=true; renderMeal(); }
 function createFoodForm() { sheet(`<div class="sheet-head"><h2>自建食物</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><form id="food-form" class="form-grid section"><label class="field wide">名称<input name="name" required></label><label class="field wide">分类<input name="category" required></label>${[['kcal100','热量 kcal / 100g'],['protein100','蛋白 g / 100g'],['fat100','脂肪 g / 100g'],['carb100','碳水 g / 100g']].map(([n,l])=>`<label class="field">${l}<input name="${n}" type="number" min="0" step="any" required></label>`).join('')}<button class="primary wide" type="submit">保存并加入</button></form>`); }
@@ -386,6 +405,7 @@ document.addEventListener('click', event=>{
   if(button.dataset.edit!==undefined) { editItem(Number(button.dataset.edit)); return; }
   if(button.dataset.remove!==undefined) { navigator.vibrate?.(10); const index=Number(button.dataset.remove), oil=state.items[index].is_oil; state.items.splice(index,1); if(oil){clearTimeout(methodTimer); run(()=>saveMethod(state.meal.id,'off','已改为不放油，加工方式不再自动加油'));} else renderMeal(); return; }
   if(button.dataset.customFoodIndex!==undefined) { const results=overlay.querySelector('#custom-food-results'), form=overlay.querySelector('#pantry-form'), f=results?.foods?.[Number(button.dataset.customFoodIndex)]; if(f&&form)run(()=>selectCustomFood(f,form)); return; }
+  if(button.dataset.mealPantryIndex!==undefined) { const f=overlay.querySelector('#meal-pantry-results')?.items?.[Number(button.dataset.mealPantryIndex)]; if(f)chooseMealPantry(f); return; }
   if(button.dataset.foodIndex!==undefined) { const f=overlay.querySelector('#food-results')?.foods?.[Number(button.dataset.foodIndex)]; if(f)run(()=>chooseFood(f)); return; }
   if(button.dataset.pantryEdit!==undefined) { pantryForm(state.pantryItems[Number(button.dataset.pantryEdit)]); return; }
   if(button.dataset.pantryChoose!==undefined) { const item=state.pantryItems[Number(button.dataset.pantryChoose)]; state.pantrySelected.push({...item,grams:Number(item.default_g)||100}); renderPantrySelected(); return; }
@@ -416,7 +436,10 @@ document.addEventListener('click', event=>{
   else if(action==='today') { state.month=monthKey(new Date()); run(calendar); }
   else if(action==='back-day') backToDay();
   else if(action==='close-sheet') { cleanupPantry(); overlay.hidden=true; state.searchSeq++; }
-  else if(action==='add-food') foodSheet();
+  else if(action==='add-food') run(foodSourceSheet);
+  else if(action==='food-library') foodSheet();
+  else if(action==='meal-pantry') mealPantrySheet();
+  else if(action==='meal-custom') { pantryForm(null,true); overlay.querySelector('#pantry-form').dataset.mealCustom='true'; overlay.querySelector('[data-action=custom-photo]').remove(); }
   else if(action==='create-food') createFoodForm();
   else if(action==='delete-ask') { document.querySelector('#delete-confirm').innerHTML='<div class="confirm-strip"><span>确定删除这一餐？</span><div class="row"><button data-action="delete-cancel">取消</button><button class="danger" data-action="delete-confirm">确定删除</button></div></div>'; }
   else if(action==='delete-cancel') document.querySelector('#delete-confirm').innerHTML='';
@@ -431,6 +454,7 @@ document.addEventListener('input',event=>{
   if(el.closest('#expenditure-form')?.dataset.mode==='split') {const f=el.closest('form');f.querySelector('#exp-total').textContent=`合计 ${kcal(Number(f.elements.basal_kcal.value||0)+Number(f.elements.active_kcal.value||0))} kcal`;}
   if(el.id==='pantry-search'||el.id==='pantry-picker-search') { clearTimeout(state.pantryTimer); const selector=el.id==='pantry-picker-search', q=el.value.trim(), seq=++state.pantrySeq; state.pantryTimer=setTimeout(()=>run(()=>searchPantry(q,seq,selector)),300); }
   if(el.dataset.pantryGrams!==undefined) {state.pantrySelected[Number(el.dataset.pantryGrams)].grams=el.value; updatePantryTotal();}
+  if(el.id==='meal-pantry-search') { clearTimeout(state.pantryTimer); const q=el.value.trim(), seq=++state.pantrySeq; state.pantryTimer=setTimeout(()=>run(()=>searchMealPantry(q,seq)),300); }
   if(el.id==='custom-food-search') { clearTimeout(state.searchTimer); const q=el.value.trim(), seq=++state.searchSeq, form=overlay.querySelector('#pantry-form'); if(!q){overlay.querySelector('#custom-food-results').textContent='';return;} state.searchTimer=setTimeout(()=>run(()=>searchCustomFoods(q,seq,form)),300); }
   const customForm=el.closest('#pantry-form[data-custom]');
   if(customForm?.seedBasis) {
@@ -453,6 +477,7 @@ document.addEventListener('submit',event=>{
     const custom=!!form.dataset.custom;
     const factor=form.dataset.mode==='serving'?1:body.default_g/100;
     const pantryItem={name:body.name||0,grams:body.default_g||0,kcal:(body.kcal100||0)*factor,protein:(body.protein100||0)*factor,fat:(body.fat100||0)*factor,carb:(body.carb100||0)*factor,method:'其他'};
+    if(form.dataset.mealCustom) {state.items.push(normalizeItem({...pantryItem,name_raw:body.name,name_norm:body.name,manual:true,confidence:1})); overlay.hidden=true; renderMeal(); return;}
     if(custom && form.dataset.mode==='serving'){for(const [per,serving] of [['kcal100','serving_kcal'],['protein100','serving_protein'],['fat100','serving_fat'],['carb100','serving_carb']]){body[serving]=body[per];delete body[per];} body.fiber100=body.fiber100*100/body.default_g;}
     const button=form.querySelector('[type=submit]'); button.disabled=true;
     try {

@@ -37,3 +37,17 @@ html,body{min-height:100dvh;overflow-x:hidden}body{font-size:var(--text-15);line
 
 .toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;cursor:pointer}.toggle small{display:block;color:var(--muted);margin-top:4px}.toggle input{width:22px;height:22px;accent-color:var(--accent);flex:none}
 .label-message-success,.label-message-failure{display:block;margin-top:10px}.label-message-success{color:var(--ok)}.label-message-failure{color:var(--warn)}
+.source-sheet .sheet-head .icon-button{min-height:26px;height:26px}
+.source-cards{display:grid;gap:10px;margin-top:8px}
+.source-card{display:flex;align-items:center;gap:10px;text-align:left;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.source-card:disabled{opacity:.5;cursor:default}
+.source-icon{font-size:20px;line-height:20px;width:20px;flex:none}
+.source-card strong,.source-card small{display:block;line-height:16px}
+.source-card small{font-size:12px;color:var(--muted)}
+.source-custom{min-height:24px;padding:0;margin-top:6px;font-size:12px}
+.meal-pantry-results{max-height:min(60vh,448px);overflow-y:auto;overscroll-behavior:contain}
+.meal-pantry-row{display:flex;align-items:center;gap:10px;height:56px;min-height:0;padding:4px 0}
+.meal-pantry-info{flex:1;min-width:0}
+.meal-pantry-info strong,.meal-pantry-info small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meal-pantry-row small{margin-top:2px;font-size:12px}
+.meal-pantry-plus{font-size:22px;color:var(--ok)}

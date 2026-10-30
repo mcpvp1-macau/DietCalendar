@@ -154,3 +154,22 @@ def test_quick_inline_custom_food(client):
     assert response.status_code == 200
     assert response.json()['est_kcal'] == 120
     assert client.get('/api/pantry', params={'q': '自制咖啡'}).json()['items'] == []
+
+
+def test_quick_pantry_photo_and_patch_grams(client):
+    pantry = client.post('/api/pantry', json={'name': '测试食品', 'kcal100': 120, 'protein100': 4}).json()
+    image = BytesIO()
+    Image.new('RGB', (20, 20)).save(image, format='JPEG')
+    photo = client.post(f"/api/pantry/{pantry['id']}/photo", files={'photo': ('food.jpg', image.getvalue(), 'image/jpeg')}).json()
+    response = client.post('/api/meals/quick', json={'items': [{'pantry_id': pantry['id'], 'grams': 50}]})
+    assert response.status_code == 200
+    url = f"/api/meals/{response.json()['id']}"
+    item = client.get(url).json()['items'][0]
+    assert item['pantry_id'] == pantry['id']
+    assert item['thumb_url'] == '/api/media/' + photo['photo_key']
+    assert item['kcal'] == pytest.approx(60)
+    item.update(grams=100, kcal=120, protein=4)
+    updated = client.patch(url, json={'items': [item]})
+    assert updated.status_code == 200
+    assert updated.json()['items'][0]['kcal'] == pytest.approx(120)
+    assert updated.json()['items'][0]['pantry_id'] == pantry['id']
