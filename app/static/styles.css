@@ -61,7 +61,7 @@ html,body{min-height:100dvh;overflow-x:hidden}body{font-size:var(--text-15);line
 .composition-center{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:2px;line-height:1;font-variant-numeric:tabular-nums}
 .composition-center strong{font-size:15px;font-weight:600;max-width:55px;white-space:nowrap}.composition-center small{font-size:10px;font-weight:400;color:var(--muted)}
 .composition-name{display:inline-flex;align-items:center;justify-content:center;gap:4px;font-size:12px;font-weight:600;line-height:17px;color:var(--fg)}
-.composition-icon{width:12px;height:12px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5}
+.composition-icon{width:12px;height:12px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8}
 .composition-target{font-size:11px;line-height:15px;color:var(--muted);overflow-wrap:anywhere}
 .composition-heading{display:flex;justify-content:space-between;align-items:center;margin-top:4px;font-size:12px;font-weight:500;line-height:20px;color:var(--muted)}
 .composition-heading strong{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--fg);overflow-wrap:anywhere}
