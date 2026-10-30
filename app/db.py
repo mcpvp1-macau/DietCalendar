@@ -140,6 +140,7 @@ def init_db() -> None:
     try:
         conn.executescript(SCHEMA)
         with conn:
+            conn.execute("BEGIN")
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(meals)")}
             if "deleted_at" not in columns:
                 conn.execute("ALTER TABLE meals ADD COLUMN deleted_at TEXT DEFAULT NULL")
@@ -163,7 +164,26 @@ def init_db() -> None:
             food_columns = {row["name"] for row in conn.execute("PRAGMA table_info(foods)")}
             if "retired" not in food_columns:
                 conn.execute("ALTER TABLE foods ADD COLUMN retired INTEGER NOT NULL DEFAULT 0")
-            conn.execute("PRAGMA user_version=10")
+            conn.execute("""CREATE TABLE IF NOT EXISTS meal_photos (
+                id INTEGER PRIMARY KEY, meal_id INTEGER NOT NULL REFERENCES meals(id) ON DELETE CASCADE,
+                photo_key TEXT NOT NULL, thumb_key TEXT, position INTEGER NOT NULL,
+                role TEXT NOT NULL DEFAULT 'recognize' CHECK(role IN ('recognize','archive')),
+                status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','ready','failed','skipped')),
+                result_count INTEGER NOT NULL DEFAULT 0, contribution_kcal REAL NOT NULL DEFAULT 0,
+                error TEXT DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                deleted_at TEXT DEFAULT NULL)""")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_meal_photos_meal ON meal_photos(meal_id, position)")
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_meal_photos_pos ON meal_photos(meal_id, position) WHERE deleted_at IS NULL")
+            if "source_photo_id" not in item_columns:
+                conn.execute("ALTER TABLE items ADD COLUMN source_photo_id INTEGER REFERENCES meal_photos(id) ON DELETE SET NULL")
+            if conn.execute("PRAGMA user_version").fetchone()[0] < 11:
+                conn.execute("""INSERT INTO meal_photos (meal_id, photo_key, thumb_key, position, role, status, result_count)
+                    SELECT m.id, m.photo_key, m.thumb_key, 0, 'recognize',
+                    CASE WHEN m.status IN ('ready','confirmed') THEN 'ready' WHEN m.status='failed' THEN 'failed' ELSE 'pending' END,
+                    (SELECT COUNT(*) FROM items i WHERE i.meal_id=m.id)
+                    FROM meals m WHERE m.photo_key IS NOT NULL
+                    AND NOT EXISTS (SELECT 1 FROM meal_photos p WHERE p.meal_id=m.id)""")
+                conn.execute("PRAGMA user_version=11")
             added, updated, deleted, retired = load_seed_foods(conn)
         logging.getLogger("uvicorn.error").info("种子库同步：新增 %d / 更新 %d / 删除 %d / 退役 %d", added, updated, deleted, retired)
     finally:

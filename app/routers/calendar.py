@@ -130,8 +130,9 @@ async def get_calendar(month: str | None = None) -> dict[str, object]:
             meal_ids = summary["meal_ids"]
             assert isinstance(meal_ids, list)
             meal_ids.append(row["id"])
-            if row["thumb_key"]:
-                summary["thumb_url"] = "/api/media/" + str(row["thumb_key"]).lstrip("/")
+            photo = conn.execute("""SELECT thumb_key FROM meal_photos WHERE meal_id=? AND deleted_at IS NULL
+                ORDER BY CASE role WHEN 'recognize' THEN 0 ELSE 1 END, position LIMIT 1""", (row['id'],)).fetchone()
+            summary["thumb_url"] = "/api/media/" + str(photo['thumb_key']).lstrip("/") if photo and photo['thumb_key'] else None
 
         logged_days = len(grouped)
         for row in conn.execute("SELECT date,total_kcal FROM daily_expenditure WHERE date >= ? AND date < ?", (first_day, next_month)):

@@ -9,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field
 class ItemIn(BaseModel):
     """食物条目录入模型。"""
 
+    id: int | None = None
+    source_photo_id: int | None = None
     name: str | None = None
     name_raw: str | None = None
     name_norm: str | None = None
@@ -41,6 +43,23 @@ class ItemOut(ItemIn):
     user_edited: int = 0
     category: str = ""
     thumb_url: str | None = None
+    possible_duplicate: bool = False
+
+
+class PhotoOut(BaseModel):
+    id: int
+    photo_url: str
+    thumb_url: str | None = None
+    position: int
+    role: Literal["recognize", "archive"]
+    status: str
+    result_count: int
+    contribution_kcal: float
+    error: str = ""
+
+
+class PhotoRole(BaseModel):
+    role: str
 
 
 class MealOut(BaseModel):
@@ -58,6 +77,7 @@ class MealOut(BaseModel):
     est_kcal_low: float | None = None
     est_kcal_high: float | None = None
     est_protein: float | None = None
+    photos: list[PhotoOut] = []
     items: list[ItemOut] = []
     summary: dict[str, float] = Field(default_factory=dict)
 

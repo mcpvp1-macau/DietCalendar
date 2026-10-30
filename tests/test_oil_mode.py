@@ -98,7 +98,7 @@ def test_v7_migration(tmp_path, monkeypatch):
     monkeypatch.setattr(db, 'DB_PATH', path)
     db.init_db()
     conn = db.connect()
-    assert conn.execute('PRAGMA user_version').fetchone()[0] == 10
+    assert conn.execute('PRAGMA user_version').fetchone()[0] == 11
     row = conn.execute('SELECT note, oil_mode FROM meals').fetchone()
     assert tuple(row) == ('保留', 'auto')
     conn.close()

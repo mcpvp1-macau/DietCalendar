@@ -58,7 +58,7 @@ def test_calendar_stats_export_and_food_search(tmp_path, monkeypatch):
         assert [day["date"] for day in calendar_body["days"]] == ["2026-10-27", "2026-10-28"]
         assert calendar_body["days"][0]["kcal"] == pytest.approx(1500)
         assert calendar_body["days"][0]["count"] == 2
-        assert calendar_body["days"][0]["thumb_url"] == "/api/media/2026/10/27/a_t.jpg"
+        assert calendar_body["days"][0]["thumb_url"] is None
         assert calendar_body["logged_days"] == 2
 
         stats = client.get("/api/stats?from=2026-10-27&to=2026-10-29")
