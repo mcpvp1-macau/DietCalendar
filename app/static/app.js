@@ -773,7 +773,10 @@ async function compressImage(file, maxSide=2048, quality=0.85) {
   } finally { source?.close?.(); }
 }
 async function uploadPhoto(file) {
-  return file;
+  try {
+    const out=await compressImage(file,2048,0.85);
+    return out.blob.size<=file.size?out.blob:file;
+  } catch (_) { return file; }
 }
 function uploadFile(file) {
   if(!file)return;

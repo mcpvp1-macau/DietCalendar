@@ -49,7 +49,7 @@ def test_vlm_is_deterministic_and_specified(tmp_path, monkeypatch):
     exif = Image.Exif(); exif[270] = "private"
     Image.new("RGB", (3000, 1500), (120, 90, 60)).save(source, "JPEG", exif=exif)
     expected = tmp_path / 'expected.jpg'
-    storage.encode_vlm(source.getvalue(), expected, 2048, 92)
+    storage.encode_vlm(source.getvalue(), expected, 1024, 92)
     hashes = []
     for _ in range(3):
         key, _ = storage.save_upload(source.getvalue(), datetime(2026, 1, 1))
@@ -61,7 +61,7 @@ def test_vlm_is_deterministic_and_specified(tmp_path, monkeypatch):
         hashes.append(hashlib.md5(path.read_bytes()).hexdigest())
         assert path.read_bytes() == expected.read_bytes()
         with Image.open(path) as image:
-            assert image.size == (2048, 1024)
+            assert image.size == (1024, 512)
             assert image.mode == 'RGB' and not image.getexif() and not image.info.get('icc_profile')
             assert JpegImagePlugin.get_sampling(image) == 0
             reference = BytesIO(); Image.new('RGB', (8, 8)).save(reference, 'JPEG', quality=92, subsampling=0)

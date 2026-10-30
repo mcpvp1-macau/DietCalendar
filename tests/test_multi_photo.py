@@ -88,7 +88,7 @@ def test_batch_duplicate_edit_delete_and_retry(setup):
     photos = meal["photos"]
     assert [p["position"] for p in photos] == [0, 1, 2]
     assert [p["status"] for p in photos] == ["ready", "ready", "skipped"]
-    assert [p["winning_variant"] for p in photos[:2]] == ["2048q92", "2048q92"]
+    assert [p["winning_variant"] for p in photos[:2]] == ["1024q92", "1024q92"]
     archive_key = photos[2]["photo_url"].removeprefix("/api/media/")
     assert not storage.raw_path(archive_key).exists()
     assert all(i["possible_duplicate"] and i["source_photo_id"] for i in meal["items"])

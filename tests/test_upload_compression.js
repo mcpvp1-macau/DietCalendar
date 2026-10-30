@@ -5,9 +5,10 @@ const fn = source.slice(source.indexOf('async function uploadPhoto('), source.in
   const file = {size: 100}; let args, result = {blob: {size: 60}};
   const context = {compressImage: async (...a) => { args = a; if (result instanceof Error) throw result; return result; }};
   vm.createContext(context); vm.runInContext(fn, context);
-  assert.strictEqual(await context.uploadPhoto(file), file);
-  assert.strictEqual(args, undefined);
-  result = {blob: {size: 100}}; assert.strictEqual(await context.uploadPhoto(file), file);
+  assert.strictEqual(await context.uploadPhoto(file), result.blob);
+  assert.strictEqual(args[0], file); assert.strictEqual(args[1], 2048); assert.strictEqual(args[2], 0.85);
+  result = {blob: {size: 100}}; assert.strictEqual(await context.uploadPhoto(file), result.blob);
+  result = {blob: {size: 101}}; assert.strictEqual(await context.uploadPhoto(file), file);
   result = new Error('decode'); assert.strictEqual(await context.uploadPhoto(file), file);
   const selection = {files: [], mealId: null};
   const prepare = source.slice(source.indexOf('async function preparePhotos('), source.indexOf('function uploadStatusMarkup('));

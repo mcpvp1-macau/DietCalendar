@@ -18,7 +18,7 @@ class StorageError(ValueError):
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
-VLM_SIZE = 2048
+VLM_SIZE = 1024
 VLM_QUALITY = 92
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".heic", ".png", ".webp"}
 
