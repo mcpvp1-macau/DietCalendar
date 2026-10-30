@@ -184,6 +184,13 @@ def init_db() -> None:
                     FROM meals m WHERE m.photo_key IS NOT NULL
                     AND NOT EXISTS (SELECT 1 FROM meal_photos p WHERE p.meal_id=m.id)""")
                 conn.execute("PRAGMA user_version=11")
+            photo_columns = {row["name"] for row in conn.execute("PRAGMA table_info(meal_photos)")}
+            if "pending_since" not in photo_columns:
+                conn.execute("ALTER TABLE meal_photos ADD COLUMN pending_since TEXT DEFAULT NULL")
+            if "attempts" not in photo_columns:
+                conn.execute("ALTER TABLE meal_photos ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0")
+            if conn.execute("PRAGMA user_version").fetchone()[0] < 12:
+                conn.execute("PRAGMA user_version=12")
             added, updated, deleted, retired = load_seed_foods(conn)
         logging.getLogger("uvicorn.error").info("种子库同步：新增 %d / 更新 %d / 删除 %d / 退役 %d", added, updated, deleted, retired)
     finally:

@@ -65,11 +65,13 @@ def test_migration_and_repeat(tmp_path, monkeypatch):
     db.init_db()
     db.init_db()
     conn = db.connect()
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 11
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 12
     assert [
         tuple(r)
         for r in conn.execute("SELECT role,status,result_count FROM meal_photos ORDER BY meal_id")
     ] == [("recognize", "ready", 1), ("recognize", "failed", 1)]
+    assert {"pending_since", "attempts"} <= {r["name"] for r in conn.execute("PRAGMA table_info(meal_photos)")}
+    assert all(tuple(r) == (None, 0) for r in conn.execute("SELECT pending_since,attempts FROM meal_photos"))
     assert conn.execute("SELECT count(*),sum(kcal) FROM items").fetchone()[:] == (3, 6)
     assert conn.execute("SELECT sum(est_kcal) FROM meals").fetchone()[0] == 369
     conn.close()
@@ -180,3 +182,44 @@ def test_failure_does_not_stop_other_photo_and_recovery(setup):
     recover_interrupted()
     photo = c.get(f"/api/meals/{result['id']}").json()["photos"][0]
     assert photo["status"] == "failed" and photo["error"] == "重启中断，可重试"
+
+
+def test_watchdog_and_retry(setup):
+    from app.routers import meals
+
+    client, data, monkeypatch = setup
+    result = upload(client, data, ["recognize", "archive"]).json()
+    mid, pid, archive = result["id"], result["photos"][0]["id"], result["photos"][1]["id"]
+    url = f"/api/meals/{mid}/photos/{pid}/retry"
+    # Keep requeued jobs pending so each watchdog scan can be checked deterministically.
+    monkeypatch.setattr(meals, "_process_photo", lambda _: None)
+    def update(sql, args=()):
+        conn = db.connect()
+        with conn:
+            conn.execute(sql, args)
+        conn.close()
+    def expire():
+        update("UPDATE meal_photos SET pending_since=datetime('now','localtime','-10 minutes') WHERE id=?", (pid,))
+    update("UPDATE meal_photos SET status='pending',attempts=0 WHERE id=?", (pid,))
+    for attempt in (1, 2):
+        expire()
+        meals.watchdog_scan()
+        photo = client.get(f"/api/meals/{mid}").json()["photos"][0]
+        assert photo["status"] == "pending" and photo["attempts"] == attempt
+        assert photo["pending_seconds"] < 5
+    expire()
+    meals.watchdog_scan()
+    photo = client.get(f"/api/meals/{mid}").json()["photos"][0]
+    assert photo["status"] == "failed" and photo["error"] == "超时未完成，可重试"
+    assert photo["pending_seconds"] is None
+    assert client.post(url).status_code == 202
+    response = client.post(url)
+    assert response.status_code == 409 and response.json()["detail"] == "照片正在识别中"
+    expire()
+    assert client.post(url).status_code == 202
+    assert client.get(f"/api/meals/{mid}").json()["photos"][0]["attempts"] == 4
+    update("UPDATE meal_photos SET status='ready' WHERE id=?", (pid,))
+    response = client.post(url)
+    assert response.status_code == 409 and response.json()["detail"] == "这张照片已经识别完成"
+    response = client.post(f"/api/meals/{mid}/photos/{archive}/retry")
+    assert response.status_code == 409 and response.json()["detail"] == "仅存档的照片不参与识别"

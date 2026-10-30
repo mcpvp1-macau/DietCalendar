@@ -1,6 +1,8 @@
 """餐食上传、识别、编辑、软删与媒体路由。"""
 
 import json
+import logging
+import time
 import os
 import re
 import threading
@@ -13,13 +15,14 @@ from fastapi.responses import FileResponse
 
 from app import db
 from app.auth import require_user
-from app.schemas import ItemOut, MealOut, MealPatch, QuickMeal, PhotoRole
+from app.schemas import ItemOut, MealOut, MealPatch, QuickMeal, PhotoRole, PhotoOut
 from app.services import nutrition, storage, vision
 
 
 router = APIRouter(tags=["餐食"])
 SLOTS = {"breakfast", "lunch", "dinner", "snack"}
 _vision_lock = threading.Lock()
+logger = logging.getLogger("uvicorn.error")
 MEDIA_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".heic"}
 
 
@@ -27,7 +30,13 @@ class MealItemResponse(ItemOut):
     matched: bool
 
 
+class PhotoResponse(PhotoOut):
+    attempts: int
+    pending_seconds: int | None = None
+
+
 class MealResponse(MealOut):
+    photos: list[PhotoResponse] = []
     photo_url: str | None = None
     thumb_url: str | None = None
     totals: dict[str, float]
@@ -159,6 +168,53 @@ def _representative(conn, meal_id):
     ).fetchone()
 
 
+def _pending_seconds(row):
+    value = row["pending_since"] or row["created_at"]
+    try:
+        since = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return max(0, int((datetime.now(since.tzinfo) - since).total_seconds()))
+    except (ValueError, TypeError):
+        logger.warning("照片 %s pending 时间无效: %s", row["id"], value)
+        return 180
+
+
+def watchdog_scan():
+    """原子领取超时任务，提交后再启动识别线程。"""
+    conn = db.connect()
+    queued = []
+    try:
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            rows = conn.execute("SELECT * FROM meal_photos WHERE status='pending' AND role='recognize' AND deleted_at IS NULL").fetchall()
+            for row in rows:
+                if _pending_seconds(row) < 180:
+                    continue
+                if row["attempts"] < 2:
+                    conn.execute("UPDATE meal_photos SET attempts=attempts+1,pending_since=datetime('now','localtime'),error='' WHERE id=?", (row["id"],))
+                    queued.append(row["id"])
+                    logger.warning("重新入队照片 %s", row["id"])
+                else:
+                    conn.execute("UPDATE meal_photos SET status='failed',error='超时未完成，可重试' WHERE id=?", (row["id"],))
+                    _status(conn, row["meal_id"])
+                    logger.warning("识别超时照片 %s，已标记失败", row["id"])
+    finally:
+        conn.close()
+    for photo_id in queued:
+        threading.Thread(target=_process_photo, args=(photo_id,), daemon=True).start()
+
+
+def start_watchdog():
+    stop = threading.Event()
+    def run():
+        while not stop.wait(30):
+            try:
+                watchdog_scan()
+            except Exception:
+                logger.exception("照片看门狗扫描失败")
+    threading.Thread(target=run, name="photo-watchdog", daemon=True).start()
+    return stop
+
+
 def _photos(conn, meal_id):
     rows = conn.execute(
         "SELECT * FROM meal_photos WHERE meal_id=? AND deleted_at IS NULL ORDER BY position",
@@ -167,6 +223,8 @@ def _photos(conn, meal_id):
     return [
         {
             "id": r["id"],
+            "attempts": r["attempts"],
+            "pending_seconds": _pending_seconds(r) if r["status"] == "pending" else None,
             "photo_url": storage.media_url(r["photo_key"]),
             "thumb_url": storage.media_url(r["thumb_key"]) if r["thumb_key"] else None,
             **{
@@ -271,7 +329,11 @@ def _insert_item(conn, meal_id, item, photo_id):
 
 
 def _process_photo(photo_id):
+    lock_started = time.monotonic()
     with _vision_lock:
+        waited = time.monotonic() - lock_started
+        if waited > 5:
+            logger.warning("等待识别锁 %.1fs", waited)
         conn = db.connect()
         try:
             photo = conn.execute(
@@ -280,6 +342,8 @@ def _process_photo(photo_id):
             ).fetchone()
             if photo is None:
                 return
+            started = time.monotonic()
+            logger.info("识别开始 photo=%s meal=%s attempt=%s", photo_id, photo["meal_id"], photo["attempts"])
             try:
                 raw = vision.estimate(storage.photo_path(photo["photo_key"]))
                 if isinstance(raw, str):
@@ -294,7 +358,7 @@ def _process_photo(photo_id):
                         "SELECT * FROM meal_photos WHERE id=? AND role='recognize' AND status='pending' AND deleted_at IS NULL",
                         (photo_id,),
                     ).fetchone()
-                    if current is None:
+                    if current is None or current["attempts"] != photo["attempts"] or current["pending_since"] != photo["pending_since"]:
                         return
                     for item in items:
                         _insert_item(conn, photo["meal_id"], item, photo_id)
@@ -304,13 +368,15 @@ def _process_photo(photo_id):
                     )
                     _recalculate(conn, photo["meal_id"])
                     _status(conn, photo["meal_id"])
+                logger.info("识别完成 photo=%s 用时=%.1fs items=%s kcal=%g", photo_id, time.monotonic()-started, len(items), sum(_number(i.get("kcal")) for i in items))
             except Exception as exc:
                 with conn:
                     conn.execute(
-                        "UPDATE meal_photos SET status='failed',error=? WHERE id=? AND role='recognize' AND status='pending' AND deleted_at IS NULL",
-                        (str(exc)[:200] or "识别失败", photo_id),
+                        "UPDATE meal_photos SET status='failed',error=? WHERE id=? AND role='recognize' AND status='pending' AND deleted_at IS NULL AND attempts=? AND pending_since IS ?",
+                        (str(exc)[:200] or "识别失败", photo_id, photo["attempts"], photo["pending_since"]),
                     )
                     _status(conn, photo["meal_id"])
+                logger.info("识别失败 photo=%s 用时=%.1fs error=%s", photo_id, time.monotonic()-started, str(exc)[:200] or "识别失败")
         finally:
             conn.close()
 
@@ -353,7 +419,7 @@ async def create_meal(
             )
             meal_id = cursor.lastrowid
             conn.execute(
-                "INSERT INTO meal_photos (meal_id,photo_key,thumb_key,position) VALUES (?,?,?,0)",
+                "INSERT INTO meal_photos (meal_id,photo_key,thumb_key,position,pending_since) VALUES (?,?,?,0,datetime('now','localtime'))",
                 (meal_id, photo_key, thumb_key),
             )
     finally:
@@ -510,7 +576,7 @@ async def batch_meal(
             ids = []
             for pos, ((key, thumb), role) in enumerate(zip(saved, roles_list)):
                 pid = conn.execute(
-                    "INSERT INTO meal_photos (meal_id,photo_key,thumb_key,position,role,status) VALUES (?,?,?,?,?,?)",
+                    "INSERT INTO meal_photos (meal_id,photo_key,thumb_key,position,role,status,pending_since) VALUES (?,?,?,?,?,?,CASE WHEN ?='recognize' THEN datetime('now','localtime') ELSE NULL END)",
                     (
                         meal_id,
                         key,
@@ -518,6 +584,7 @@ async def batch_meal(
                         pos,
                         role,
                         "pending" if role == "recognize" else "skipped",
+                        role,
                     ),
                 ).lastrowid
                 if role == "recognize":
@@ -557,7 +624,7 @@ async def add_photos(
             ids = []
             for offset, ((key, thumb), role) in enumerate(zip(saved, roles_list)):
                 pid = conn.execute(
-                    "INSERT INTO meal_photos (meal_id,photo_key,thumb_key,position,role,status) VALUES (?,?,?,?,?,?)",
+                    "INSERT INTO meal_photos (meal_id,photo_key,thumb_key,position,role,status,pending_since) VALUES (?,?,?,?,?,?,CASE WHEN ?='recognize' THEN datetime('now','localtime') ELSE NULL END)",
                     (
                         meal_id,
                         key,
@@ -565,6 +632,7 @@ async def add_photos(
                         pos + offset,
                         role,
                         "pending" if role == "recognize" else "skipped",
+                        role,
                     ),
                 ).lastrowid
                 if role == "recognize":
@@ -614,8 +682,8 @@ async def change_photo(
                         raise HTTPException(409, "每餐最多 5 张识别照片")
                     enqueue = True
                 conn.execute(
-                    "UPDATE meal_photos SET role=?, status=?, error=? WHERE id=?",
-                    (payload.role, "pending" if enqueue else "skipped", "", photo_id),
+                    "UPDATE meal_photos SET role=?, status=?, error=?, pending_since=CASE WHEN ?='recognize' THEN datetime('now','localtime') ELSE NULL END WHERE id=?",
+                    (payload.role, "pending" if enqueue else "skipped", "", payload.role, photo_id),
                 )
                 _status(conn, meal_id)
         result = next(p for p in _photos(conn, meal_id) if p["id"] == photo_id)
@@ -649,9 +717,15 @@ async def retry_photo(meal_id: int, photo_id: int, background_tasks: BackgroundT
         with conn:
             conn.execute("BEGIN IMMEDIATE")
             row = _photo(conn, meal_id, photo_id)
-            if row["role"] != "recognize" or row["status"] != "failed":
-                raise HTTPException(409, "只有识别失败的照片可以重试")
-            conn.execute("UPDATE meal_photos SET status='pending',error='' WHERE id=?", (photo_id,))
+            if row["role"] == "archive":
+                raise HTTPException(409, "仅存档的照片不参与识别")
+            if row["status"] == "ready":
+                raise HTTPException(409, "这张照片已经识别完成")
+            if row["status"] == "pending" and _pending_seconds(row) < 180:
+                raise HTTPException(409, "照片正在识别中")
+            if row["status"] not in ("pending", "failed"):
+                raise HTTPException(409, "照片无法重试")
+            conn.execute("UPDATE meal_photos SET status='pending',error='',attempts=attempts+1,pending_since=datetime('now','localtime') WHERE id=?", (photo_id,))
             _status(conn, meal_id)
     finally:
         conn.close()
@@ -723,7 +797,7 @@ async def retry_meal(meal_id: int, background_tasks: BackgroundTasks) -> dict[st
             if not photo or photo["role"] != "recognize" or photo["status"] != "failed":
                 raise HTTPException(409, "没有可重试的识别图片")
             conn.execute(
-                "UPDATE meal_photos SET status='pending',error='' WHERE id=?", (photo["id"],)
+                "UPDATE meal_photos SET status='pending',error='',attempts=attempts+1,pending_since=datetime('now','localtime') WHERE id=?", (photo["id"],)
             )
             updated = conn.execute(
                 "UPDATE meals SET status='pending', vlm_raw=NULL "
