@@ -125,3 +125,6 @@ html,body{overflow-x:clip}
 .calendar-sentinel{height:1px;margin:0 0 -1px;visibility:hidden;pointer-events:none}
 .calendar-sticky{position:sticky;top:0;z-index:4;background:var(--bg);padding:8px 0 6px;margin:-8px 0 -6px}
 .calendar-sticky.stuck{box-shadow:0 1px 0 var(--line)}
+.day-head-sentinel{height:1px;margin:-1px 0 0;visibility:hidden;pointer-events:none}
+.day-head{position:sticky;top:0;z-index:4;background:var(--bg);padding:8px 0 6px;margin:-8px 0 0}
+.day-head.stuck{box-shadow:0 1px 0 var(--line)}
