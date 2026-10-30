@@ -1,6 +1,7 @@
 """照片上传、转码与本地存储。"""
 
 import os
+import logging
 import uuid
 from datetime import datetime
 from io import BytesIO
@@ -21,6 +22,45 @@ MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 VLM_SIZE = 1024
 VLM_QUALITY = 92
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".heic", ".png", ".webp"}
+
+
+def remove_photo_files(keys) -> tuple[int, int]:
+    """Remove only photo variants inside the photo directory after a DB commit."""
+    root = (DATA_DIR / "photos").resolve()
+    candidates = set()
+    failed = 0
+    for key in filter(None, keys):
+        relative = Path(key)
+        if relative.is_absolute() or ".." in relative.parts:
+            logging.getLogger("uvicorn.error").warning("拒绝删除不安全的照片路径: %s", key)
+            failed += 1
+            continue
+        name = relative.stem
+        for suffix in ("_t", "_vlm", "_orig"):
+            if name.endswith(suffix):
+                name = name[:-len(suffix)]
+                break
+        paths = [relative, relative.with_name(name + ".jpg"),
+                 relative.with_name(name + "_t.jpg"), relative.with_name(name + "_vlm.jpg")]
+        paths.extend(relative.with_name(name + "_orig" + ext) for ext in ALLOWED_EXTENSIONS)
+        for path in paths:
+            candidate = (root / path).resolve()
+            if not candidate.is_relative_to(root) or candidate == root:
+                logging.getLogger("uvicorn.error").warning("拒绝删除不安全的照片路径: %s", root / path)
+                failed += 1
+                continue
+            candidates.add(candidate)
+    removed = 0
+    for candidate in candidates:
+        try:
+            candidate.unlink()
+            removed += 1
+        except FileNotFoundError:
+            pass
+        except OSError:
+            failed += 1
+            logging.getLogger("uvicorn.error").warning("删除照片文件失败: %s", candidate, exc_info=True)
+    return removed, failed
 
 
 def _detect_extension(data: bytes) -> str:

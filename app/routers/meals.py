@@ -1,4 +1,4 @@
-"""餐食上传、识别、编辑、软删与媒体路由。"""
+"""餐食上传、识别、编辑、删除与媒体路由。"""
 
 import json
 import logging
@@ -754,15 +754,19 @@ async def delete_photo(meal_id: int, photo_id: int):
     conn = db.connect()
     try:
         with conn:
-            _photo(conn, meal_id, photo_id, True)
-            conn.execute(
-                "UPDATE meal_photos SET processing_at=NULL,deleted_at=COALESCE(deleted_at,datetime('now','localtime')) WHERE id=?",
-                (photo_id,),
-            )
+            conn.execute("BEGIN IMMEDIATE")
+            row = _photo(conn, meal_id, photo_id)
+            keys = [row[k] for k in ("photo_key", "thumb_key", "vlm_key") if k in row.keys()]
+            items_removed = conn.execute("DELETE FROM items WHERE meal_id=? AND source_photo_id=?", (meal_id, photo_id)).rowcount
+            conn.execute("DELETE FROM meal_photos WHERE id=?", (photo_id,))
+            representative = _representative(conn, meal_id)
+            conn.execute("UPDATE meals SET photo_key=?,thumb_key=? WHERE id=?", (representative["photo_key"] if representative else None, representative["thumb_key"] if representative else None, meal_id))
+            _recalculate(conn, meal_id)
             _status(conn, meal_id)
-        return {"deleted": True}
     finally:
         conn.close()
+    removed, _ = storage.remove_photo_files(keys)
+    return {"deleted": True, "items_removed": items_removed, "files_removed": removed}
 
 
 @router.post("/api/meals/{meal_id}/photos/{photo_id}/retry", status_code=202)
@@ -802,10 +806,10 @@ async def meal_photo(meal_id: int, photo: UploadFile = File(...)) -> MealRespons
         with conn:
             old = _representative(conn, meal_id)
             if old:
-                conn.execute(
-                    "UPDATE meal_photos SET processing_at=NULL,deleted_at=datetime('now','localtime') WHERE id=?",
-                    (old["id"],),
-                )
+                old_keys = [old[k] for k in ("photo_key", "thumb_key", "vlm_key") if k in old.keys()]
+                conn.execute("DELETE FROM items WHERE meal_id=? AND source_photo_id=?", (meal_id, old["id"]))
+                conn.execute("DELETE FROM meal_photos WHERE id=?", (old["id"],))
+                _recalculate(conn, meal_id)
             pos = conn.execute(
                 "SELECT COALESCE(MAX(position),-1)+1 FROM meal_photos WHERE meal_id=?", (meal_id,)
             ).fetchone()[0]
@@ -819,6 +823,8 @@ async def meal_photo(meal_id: int, photo: UploadFile = File(...)) -> MealRespons
             )
             if row["status"] != "confirmed":
                 _status(conn, meal_id)
+        if old:
+            storage.remove_photo_files(old_keys)
         row = _get_active_meal(conn, meal_id)
         items = _meal_items(conn, meal_id)
         storage.raw_path(photo_key).unlink(missing_ok=True)
@@ -875,7 +881,11 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
         row = _get_active_meal(conn, meal_id)
         values = payload.model_dump(exclude_unset=True)
         when = payload.eaten_at or datetime.fromisoformat(row["eaten_at"])
-        selected_slot = _slot_for(when, payload.slot) if payload.slot is not None else row["slot"]
+        selected_slot = (
+            _slot_for(when, payload.slot)
+            if payload.slot is not None or payload.eaten_at is not None
+            else row["slot"]
+        )
         note = (
             payload.note
             if "note" in values and payload.note is not None
@@ -1050,17 +1060,22 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
 
 
 @router.delete("/api/meals/{meal_id}")
-async def delete_meal(meal_id: int) -> dict[str, bool]:
+async def delete_meal(meal_id: int) -> dict[str, Any]:
     conn = db.connect()
     try:
-        _get_active_meal(conn, meal_id)
         with conn:
-            conn.execute(
-                "UPDATE meals SET deleted_at=datetime('now','localtime') WHERE id=?", (meal_id,)
-            )
-        return {"deleted": True}
+            conn.execute("BEGIN IMMEDIATE")
+            meal = _get_active_meal(conn, meal_id)
+            keys = [meal["photo_key"], meal["thumb_key"]]
+            for photo in conn.execute("SELECT * FROM meal_photos WHERE meal_id=?", (meal_id,)):
+                keys.extend(photo[k] for k in ("photo_key", "thumb_key", "vlm_key") if k in photo.keys())
+            conn.execute("DELETE FROM meals WHERE id=?", (meal_id,))
+            conn.execute("DELETE FROM items WHERE meal_id=?", (meal_id,))
+            conn.execute("DELETE FROM meal_photos WHERE meal_id=?", (meal_id,))
     finally:
         conn.close()
+    removed, failed = storage.remove_photo_files(keys)
+    return {"deleted": True, "files_removed": removed, "files_failed": failed}
 
 
 @router.get("/api/media/{path:path}")

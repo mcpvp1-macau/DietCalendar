@@ -102,9 +102,9 @@ def test_batch_duplicate_edit_delete_and_retry(setup):
     meal = client.get(url).json()
     assert meal["items"][0]["kcal"] == 777 and len(meal["items"]) == 3
     key = photos[1]["photo_url"].removeprefix("/api/media/")
-    assert client.delete(f"{url}/photos/{photos[1]['id']}").json() == {"deleted": True}
-    assert client.delete(f"{url}/photos/{photos[1]['id']}").status_code == 200
-    assert storage.photo_path(key).exists() and len(client.get(url).json()["items"]) == 3
+    assert client.delete(f"{url}/photos/{photos[1]['id']}").json() == {"deleted": True, "items_removed": 1, "files_removed": 4}
+    assert client.delete(f"{url}/photos/{photos[1]['id']}").status_code == 404
+    assert not storage.photo_path(key).exists() and len(client.get(url).json()["items"]) == 2
     monkeypatch.setattr(vision, "estimate", lambda _: (_ for _ in ()).throw(ValueError("失败")))
     failed = upload(client, data, ["recognize", "archive"], url + "/photos").json()["photos"][-2]
     assert client.get(url).json()["photos"][-2]["status"] == "failed"
@@ -142,7 +142,7 @@ def test_calendar_and_legacy(setup):
     assert len(m["photos"]) == 1 and m["photos"][0]["role"] == "recognize"
     olditems = m["items"]
     r = c.post(url + "/photo", files={"photo": ("a.jpg", data, "image/jpeg")})
-    assert r.json()["items"] == olditems and r.json()["photos"][0]["role"] == "archive"
+    assert len(olditems) == 1 and r.json()["items"] == [] and r.json()["photos"][0]["role"] == "archive"
     later = upload(c, data, ["archive", "recognize"])
     mid = later.json()["id"]
     c.patch(f"/api/meals/{mid}", json={"eaten_at": "2026-04-02T11:00:00"})

@@ -104,6 +104,7 @@ html,body{min-height:100dvh;overflow-x:hidden}body{font-size:var(--text-15);line
 @keyframes meal-entry{from{transform:translateX(16px);opacity:.96}to{transform:translateX(0);opacity:1}}
 @media(prefers-reduced-motion:reduce){.meal-entry{animation:none}}
 html,body{overflow-x:clip}
+.meal-head-sentinel{height:1px;margin:-11px 0 10px;visibility:hidden;pointer-events:none}
 .meal-head{position:sticky;top:env(safe-area-inset-top);z-index:4;background:var(--bg);padding:10px 0 8px;margin:-10px 0 0;border-bottom:1px solid transparent}
 .meal-head.stuck{border-bottom-color:var(--line)}
 .meal-time{display:flex;align-items:center;margin-left:54px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
