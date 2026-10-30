@@ -8,6 +8,7 @@ import re
 import threading
 from datetime import datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
@@ -168,8 +169,8 @@ def _representative(conn, meal_id):
     ).fetchone()
 
 
-def _pending_seconds(row):
-    value = row["pending_since"] or row["created_at"]
+def _pending_seconds(row, field="pending_since"):
+    value = row[field] or row["created_at"]
     try:
         since = datetime.fromisoformat(value.replace("Z", "+00:00"))
         return max(0, int((datetime.now(since.tzinfo) - since).total_seconds()))
@@ -187,14 +188,14 @@ def watchdog_scan():
             conn.execute("BEGIN IMMEDIATE")
             rows = conn.execute("SELECT * FROM meal_photos WHERE status='pending' AND role='recognize' AND deleted_at IS NULL").fetchall()
             for row in rows:
-                if _pending_seconds(row) < 180:
+                if not row["processing_at"] or _pending_seconds(row, "processing_at") < 180:
                     continue
                 if row["attempts"] < 2:
-                    conn.execute("UPDATE meal_photos SET attempts=attempts+1,pending_since=datetime('now','localtime'),error='' WHERE id=?", (row["id"],))
+                    conn.execute("UPDATE meal_photos SET attempts=attempts+1,pending_since=datetime('now','localtime'),processing_at=NULL,error='' WHERE id=?", (row["id"],))
                     queued.append(row["id"])
                     logger.warning("重新入队照片 %s", row["id"])
                 else:
-                    conn.execute("UPDATE meal_photos SET status='failed',error='超时未完成，可重试' WHERE id=?", (row["id"],))
+                    conn.execute("UPDATE meal_photos SET status='failed',processing_at=NULL,error='超时未完成，可重试' WHERE id=?", (row["id"],))
                     _status(conn, row["meal_id"])
                     logger.warning("识别超时照片 %s，已标记失败", row["id"])
     finally:
@@ -225,6 +226,10 @@ def _photos(conn, meal_id):
             "id": r["id"],
             "attempts": r["attempts"],
             "pending_seconds": _pending_seconds(r) if r["status"] == "pending" else None,
+            "processing_at": r["processing_at"],
+            "processing_seconds": _pending_seconds(r, "processing_at") if r["processing_at"] else None,
+            "winning_variant": r["winning_variant"],
+            "view_url": storage.media_url(storage.view_key(r["photo_key"])),
             "photo_url": storage.media_url(r["photo_key"]),
             "thumb_url": storage.media_url(r["thumb_key"]) if r["thumb_key"] else None,
             **{
@@ -263,8 +268,10 @@ def _status(conn, meal_id):
 
 def recover_interrupted():
     conn = db.connect()
+    queued = []
     try:
         with conn:
+            conn.execute("UPDATE meal_photos SET processing_at=NULL WHERE processing_at IS NOT NULL")
             ids = [
                 r[0]
                 for r in conn.execute(
@@ -276,8 +283,11 @@ def recover_interrupted():
             )
             for meal_id in ids:
                 _status(conn, meal_id)
+            queued = [r[0] for r in conn.execute("SELECT id FROM meal_photos WHERE status='pending' AND role='recognize' AND deleted_at IS NULL")]
     finally:
         conn.close()
+    for photo_id in queued:
+        threading.Thread(target=_process_photo, args=(photo_id,), daemon=True).start()
 
 
 def _recalculate(conn, meal_id):
@@ -335,20 +345,48 @@ def _process_photo(photo_id):
         if waited > 5:
             logger.warning("等待识别锁 %.1fs", waited)
         conn = db.connect()
+        photo = None
+        cleanup_raw = False
         try:
-            photo = conn.execute(
-                "SELECT * FROM meal_photos WHERE id=? AND role='recognize' AND status='pending' AND deleted_at IS NULL",
-                (photo_id,),
-            ).fetchone()
-            if photo is None:
-                return
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                photo = conn.execute(
+                    "SELECT * FROM meal_photos WHERE id=? AND role='recognize' AND status='pending' AND deleted_at IS NULL",
+                    (photo_id,),
+                ).fetchone()
+                if photo is None:
+                    return
+                conn.execute("UPDATE meal_photos SET processing_at=datetime('now','localtime') WHERE id=?", (photo_id,))
             started = time.monotonic()
             logger.info("识别开始 photo=%s meal=%s attempt=%s", photo_id, photo["meal_id"], photo["attempts"])
             try:
-                raw = vision.estimate(storage.photo_path(photo["photo_key"]))
-                if isinstance(raw, str):
-                    raw = json.loads(raw)
-                raw = raw if isinstance(raw, dict) else {"items": raw}
+                key = photo["photo_key"]
+                base = storage.vlm_path(key)
+                original = storage.raw_path(key)
+                source = original.read_bytes() if original.exists() else storage.photo_path(key).read_bytes()
+                raw = None
+                with TemporaryDirectory() as temporary:
+                    for attempt, (size, quality) in enumerate(((1024, 92), (1280, 92), (896, 95)), 1):
+                        variant = f"{size}q{quality}"
+                        path = base if attempt == 1 else Path(temporary) / f"{variant}.jpg"
+                        if attempt > 1:
+                            storage.encode_vlm(source, path, size, quality)
+                        attempt_started = time.monotonic()
+                        try:
+                            raw = vision.estimate(path)
+                            if isinstance(raw, str):
+                                raw = json.loads(raw)
+                            raw = raw if isinstance(raw, dict) else {"items": raw}
+                        except vision.VisionError as exc:
+                            if str(exc) != "模型没有识别出食物":
+                                raise
+                            raw = {"items": []}
+                        count = len(raw.get("items", []))
+                        logger.info("photo=%s attempt=%s size=%s q=%s %s items=%s 用时=%.1fs", photo_id, attempt, size, quality, "ok" if count else "empty", count, time.monotonic()-attempt_started)
+                        if count:
+                            break
+                    if not raw.get("items"):
+                        raise vision.VisionError("模型没有识别出食物")
                 computed = nutrition.compute_items(conn, raw.get("items", []))
                 items = computed.get("items", []) if isinstance(computed, dict) else computed
                 items = [item for item in items if not item.get("is_oil")]
@@ -363,21 +401,24 @@ def _process_photo(photo_id):
                     for item in items:
                         _insert_item(conn, photo["meal_id"], item, photo_id)
                     conn.execute(
-                        "UPDATE meal_photos SET status='ready',result_count=?,contribution_kcal=?,error='' WHERE id=?",
-                        (len(items), sum(_number(i.get("kcal")) for i in items), photo_id),
+                        "UPDATE meal_photos SET status='ready',result_count=?,contribution_kcal=?,error='',processing_at=NULL,winning_variant=? WHERE id=?",
+                        (len(items), sum(_number(i.get("kcal")) for i in items), variant, photo_id),
                     )
                     _recalculate(conn, photo["meal_id"])
                     _status(conn, photo["meal_id"])
+                    cleanup_raw = True
                 logger.info("识别完成 photo=%s 用时=%.1fs items=%s kcal=%g", photo_id, time.monotonic()-started, len(items), sum(_number(i.get("kcal")) for i in items))
             except Exception as exc:
                 with conn:
-                    conn.execute(
-                        "UPDATE meal_photos SET status='failed',error=? WHERE id=? AND role='recognize' AND status='pending' AND deleted_at IS NULL AND attempts=? AND pending_since IS ?",
+                    updated = conn.execute(
+                        "UPDATE meal_photos SET status='failed',error=?,processing_at=NULL WHERE id=? AND role='recognize' AND status='pending' AND deleted_at IS NULL AND attempts=? AND pending_since IS ?",
                         (str(exc)[:200] or "识别失败", photo_id, photo["attempts"], photo["pending_since"]),
                     )
                     _status(conn, photo["meal_id"])
                 logger.info("识别失败 photo=%s 用时=%.1fs error=%s", photo_id, time.monotonic()-started, str(exc)[:200] or "识别失败")
         finally:
+            if photo is not None and cleanup_raw:
+                storage.raw_path(photo["photo_key"]).unlink(missing_ok=True)
             conn.close()
 
 
@@ -682,7 +723,7 @@ async def change_photo(
                         raise HTTPException(409, "每餐最多 5 张识别照片")
                     enqueue = True
                 conn.execute(
-                    "UPDATE meal_photos SET role=?, status=?, error=?, pending_since=CASE WHEN ?='recognize' THEN datetime('now','localtime') ELSE NULL END WHERE id=?",
+                    "UPDATE meal_photos SET role=?, status=?, error=?, attempts=attempts+1,processing_at=NULL, pending_since=CASE WHEN ?='recognize' THEN datetime('now','localtime') ELSE NULL END WHERE id=?",
                     (payload.role, "pending" if enqueue else "skipped", "", payload.role, photo_id),
                 )
                 _status(conn, meal_id)
@@ -701,7 +742,7 @@ async def delete_photo(meal_id: int, photo_id: int):
         with conn:
             _photo(conn, meal_id, photo_id, True)
             conn.execute(
-                "UPDATE meal_photos SET deleted_at=COALESCE(deleted_at,datetime('now','localtime')) WHERE id=?",
+                "UPDATE meal_photos SET processing_at=NULL,deleted_at=COALESCE(deleted_at,datetime('now','localtime')) WHERE id=?",
                 (photo_id,),
             )
             _status(conn, meal_id)
@@ -721,11 +762,11 @@ async def retry_photo(meal_id: int, photo_id: int, background_tasks: BackgroundT
                 raise HTTPException(409, "仅存档的照片不参与识别")
             if row["status"] == "ready":
                 raise HTTPException(409, "这张照片已经识别完成")
-            if row["status"] == "pending" and _pending_seconds(row) < 180:
+            if row["status"] == "pending" and (not row["processing_at"] or _pending_seconds(row, "processing_at") < 180):
                 raise HTTPException(409, "照片正在识别中")
             if row["status"] not in ("pending", "failed"):
                 raise HTTPException(409, "照片无法重试")
-            conn.execute("UPDATE meal_photos SET status='pending',error='',attempts=attempts+1,pending_since=datetime('now','localtime') WHERE id=?", (photo_id,))
+            conn.execute("UPDATE meal_photos SET status='pending',error='',processing_at=NULL,winning_variant=NULL,attempts=attempts+1,pending_since=datetime('now','localtime') WHERE id=?", (photo_id,))
             _status(conn, meal_id)
     finally:
         conn.close()
@@ -748,7 +789,7 @@ async def meal_photo(meal_id: int, photo: UploadFile = File(...)) -> MealRespons
             old = _representative(conn, meal_id)
             if old:
                 conn.execute(
-                    "UPDATE meal_photos SET deleted_at=datetime('now','localtime') WHERE id=?",
+                    "UPDATE meal_photos SET processing_at=NULL,deleted_at=datetime('now','localtime') WHERE id=?",
                     (old["id"],),
                 )
             pos = conn.execute(
@@ -797,7 +838,7 @@ async def retry_meal(meal_id: int, background_tasks: BackgroundTasks) -> dict[st
             if not photo or photo["role"] != "recognize" or photo["status"] != "failed":
                 raise HTTPException(409, "没有可重试的识别图片")
             conn.execute(
-                "UPDATE meal_photos SET status='pending',error='',attempts=attempts+1,pending_since=datetime('now','localtime') WHERE id=?", (photo["id"],)
+                "UPDATE meal_photos SET status='pending',error='',processing_at=NULL,winning_variant=NULL,attempts=attempts+1,pending_since=datetime('now','localtime') WHERE id=?", (photo["id"],)
             )
             updated = conn.execute(
                 "UPDATE meals SET status='pending', vlm_raw=NULL "

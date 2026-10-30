@@ -191,6 +191,11 @@ def init_db() -> None:
                 conn.execute("ALTER TABLE meal_photos ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0")
             if conn.execute("PRAGMA user_version").fetchone()[0] < 12:
                 conn.execute("PRAGMA user_version=12")
+            for name in ("processing_at", "winning_variant"):
+                if name not in photo_columns:
+                    conn.execute(f"ALTER TABLE meal_photos ADD COLUMN {name} TEXT DEFAULT NULL")
+            if conn.execute("PRAGMA user_version").fetchone()[0] < 13:
+                conn.execute("PRAGMA user_version=13")
             added, updated, deleted, retired = load_seed_foods(conn)
         logging.getLogger("uvicorn.error").info("种子库同步：新增 %d / 更新 %d / 删除 %d / 退役 %d", added, updated, deleted, retired)
     finally:

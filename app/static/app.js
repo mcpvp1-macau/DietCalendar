@@ -18,7 +18,7 @@ capsule.type='button'; capsule.className='task-capsule'; capsule.hidden=true; ca
 const tasks=new Map(), photoStarts=new Map(), tickers=new Set();
 let clockTimer=null, taskPoll=null, scanning=false, scanAgain=false, capsuleDrag=null, capsuleMoved=false;
 let handingOff=false, activeHandoff=null, resultBar=null, resultTimer=null, resultRemoval=null;
-const resultQueue=[];
+const resultQueue=[], deferredResults=[];
 const reducedMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 function closeResult(forget=true) {
   clearTimeout(resultTimer); clearTimeout(resultRemoval);
@@ -28,14 +28,19 @@ function closeResult(forget=true) {
 }
 function removeResultNow() { clearTimeout(resultTimer); clearTimeout(resultRemoval); document.querySelectorAll('.result-bar').forEach(el=>el.remove()); resultBar=null; view.classList.remove('has-result'); }
 function showResult(result, persist=true) {
+  if(state.page==='meal'){deferredResults.push({result,persist});return;}
   clearTimeout(resultTimer); clearTimeout(resultRemoval); document.querySelectorAll('.result-bar').forEach(el=>el.remove());
   if(persist)localStorage.setItem('dietcal.lastResult',JSON.stringify(result));
   const bar=document.createElement('div'); resultBar=bar; bar.className='result-bar';
   bar.innerHTML=`<button class="result-open"><span>${esc(result.text)}</span><b>查看 ›</b></button><button class="result-close" aria-label="关闭">×</button>`;
   document.querySelector('#app').appendChild(bar); view.classList.add('has-result');
-  bar.querySelector('.result-open').onclick=()=>run(async()=>{if(!result.id)return; await openMeal(result.id); const target=view.querySelector('#food-details')||view.querySelector('.status-state'); if(target){const offset=resultBar?resultBar.getBoundingClientRect().bottom+8:8; window.scrollBy(0,target.getBoundingClientRect().top-offset);}});
+  bar.querySelector('.result-open').onclick=()=>run(async()=>{if(!result.id)return; closeResult(); await new Promise(resolve=>setTimeout(resolve,reducedMotion()?0:160)); await openMeal(result.id); const target=view.querySelector('#food-details')||view.querySelector('.status-state'); if(target){const offset=resultBar?resultBar.getBoundingClientRect().bottom+8:8; window.scrollBy(0,target.getBoundingClientRect().top-offset);}});
   bar.querySelector('.result-close').onclick=()=>closeResult();
-  let startX=null; bar.addEventListener('pointerdown',e=>{startX=e.clientX;}); bar.addEventListener('pointerup',e=>{if(startX!==null&&e.clientX-startX < -40)closeResult(); startX=null;});
+  let drag=null, suppressClick=false; bar.addEventListener('click',e=>{if(suppressClick){e.preventDefault();e.stopImmediatePropagation();suppressClick=false;}},true);
+  bar.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,t:Date.now(),active:false};});
+  bar.addEventListener('pointermove',e=>{if(!drag)return; const dx=e.clientX-drag.x,dy=e.clientY-drag.y; if(!drag.active && Math.abs(dx)>6 && Math.abs(dx)>Math.abs(dy)){drag.active=true; bar.setPointerCapture(e.pointerId);} if(drag.active){suppressClick=true;bar.style.transition='none';bar.style.transform=`translateX(calc(-50% + ${dx<0?dx:Math.min(24,dx*.25)}px))`;}});
+  const endDrag=(e,cancel=false)=>{if(!drag)return; const dx=e.clientX-drag.x, speed=-dx/Math.max(1,Date.now()-drag.t), active=drag.active; drag=null; if(!active)return; bar.style.transition=cancel||!(dx < -40 || speed>.5)?'transform 220ms cubic-bezier(.2,0,0,1)':'transform 180ms, opacity 180ms'; if(!cancel&&(dx < -40 || speed>.5)){bar.style.transform='translateX(-150vw)';bar.style.opacity='0';setTimeout(()=>closeResult(),180);}else bar.style.transform=''; setTimeout(()=>{suppressClick=false;},300);};
+  bar.addEventListener('pointerup',e=>endDrag(e)); bar.addEventListener('pointercancel',e=>endDrag(e,true));
   if(document.hidden)bar.classList.add('shown'); else setTimeout(()=>bar.classList.add('shown'),16);
   if(result.success)resultTimer=setTimeout(()=>closeResult(false),8000);
 }
@@ -43,7 +48,7 @@ function finishTask(task, uploadFailure=false) {
   if(task.finishing)return; task.finishing=true; resultQueue.push({task,uploadFailure}); handoffNext();
 }
 function handoffNext() {
-  if(handingOff||!resultQueue.length)return;
+  if(handingOff||!resultQueue.length||state.page==='meal')return;
   handingOff=true;
   const handoff={started:Date.now(),done:false,result:null,timers:[]}; activeHandoff=handoff;
   const finish=()=>{
@@ -66,7 +71,7 @@ function handoffNext() {
     const text=uploadFailure?'上传失败':failed?(good?`${good} 张已识别，${failed} 张失败`:`${total} 张都没识别出来，可手动添加或重试`):`已识别 ${total} 张 · ${(task.meal?.items||[]).filter(i=>!i.is_oil).length} 项 · ${kcal(task.meal?.est_kcal)} kcal`;
     handoff.result={id:task.id,text,success:!failed&&!uploadFailure,time:Date.now()};
     if(resultBar)removeResultNow();
-    if(document.hidden){finish();return;}
+    if(document.hidden||state.page==='meal'){finish();return;}
     if(!capsule.isConnected)document.querySelector('#app').insertBefore(capsule,nav);
     capsule.hidden=false; capsule.classList.remove('capsule-exit'); capsule.innerHTML=`<span>${uploadFailure?'上传失败':failed?`${failed} 张失败`:'✓ 已保存'}</span>`; placeCapsule();
     handoff.timers.push(setTimeout(()=>{
@@ -86,21 +91,22 @@ function addTick(fn) { tickers.add(fn); syncClock(); return fn; }
 function stopTick(fn) { tickers.delete(fn); syncClock(); }
 function seconds(p) { return Math.max(0,Math.floor((Date.now()-(photoStarts.get(String(p.id))||Date.now()))/1000)); }
 function rememberPhotos(meal) {
-  for(const p of meal.photos||[]) if(p.status==='pending') {
-    const key=String(p.id), start=Date.now()-(Number(p.pending_seconds)||0)*1000, old=photoStarts.get(key);
+  for(const p of meal.photos||[]) if(p.status==='pending' && p.processing_at) {
+    const key=String(p.id), start=Date.now()-(Number(p.processing_seconds)||0)*1000, old=photoStarts.get(key);
     if(!old || Math.abs(old-start)>2000)photoStarts.set(key,start);
   }
 }
-function badgeText(p) { const n=seconds(p); return `识别中 · ${n} 秒${n>180?'<small> · 超时，可重试</small>':n>60?'<small> · 比平时慢，仍在识别</small>':''}`; }
+function badgeText(p) { if(!p.processing_at)return '排队中'; const n=seconds(p); return `识别中 · ${n} 秒${n>180?'<small> · 超时，可重试</small>':n>60?'<small> · 比平时慢，仍在识别</small>':''}`; }
 function tick() {
   tickers.forEach(fn=>fn());
   if(state.page==='meal' && state.meal) {
     view.querySelectorAll('[data-pending-photo]').forEach(el=>{const p=state.meal.photos?.find(x=>String(x.id)===el.dataset.pendingPhoto); if(p)el.innerHTML=badgeText(p);});
-    const elapsed=view.querySelector('#recognition-elapsed'), p=state.meal.photos?.find(x=>x.status==='pending'); if(elapsed&&p)elapsed.textContent=` ${seconds(p)} 秒`;
+    const elapsed=view.querySelector('#recognition-elapsed'), p=state.meal.photos?.find(x=>x.status==='pending'&&x.processing_at); if(elapsed&&p)elapsed.textContent=` ${seconds(p)} 秒`;
   }
   renderCapsule();
 }
 function renderCapsule() {
+  if(state.page==='meal'){capsule.hidden=true; return;}
   if(handingOff)return;
   const task=[...tasks.values()].find(t=>!t.finishing && (t.upload?.running || t.pending));
   capsule.hidden=!task; if(!task){capsule.remove();return;}
@@ -108,7 +114,7 @@ function renderCapsule() {
   const others=[...tasks.values()].filter(t=>t!==task&&(t.upload?.running||t.pending||t.failed)).length;
   let label, progress='';
   if(task.upload?.running) {const u=task.upload; label=`上传中 ${u.index+1}/${u.total} · ${u.percent}%`; progress=`<span class="capsule-track"><span style="width:${u.percent}%"></span></span>`;}
-  else if(task.pending) {const photos=(task.meal?.photos||[]).filter(p=>p.role==='recognize'), pending=photos.filter(p=>p.status==='pending'), p=pending[0]; label=`识别中 ${pending.length}/${photos.length} · ${p?seconds(p):0} 秒`;}
+  else if(task.pending) {const pending=(task.meal?.photos||[]).filter(p=>p.role==='recognize'&&p.status==='pending'), running=pending.find(p=>p.processing_at), queued=pending.length-(running?1:0); label=`排队 ${queued} · ${running?'识别中 1':'等待识别'}`; if(running)progress=`<span>已用 <span class="capsule-seconds">${Math.min(seconds(running),999)} 秒</span></span>`;}
   else if(task.failed) label=`${task.failed} 张识别失败 · 点此处理`;
   else label='✓ 已保存';
   capsule.innerHTML=`<span>${esc(label)}${others?` +${others}`:''} ↗</span>${progress}`;
@@ -197,7 +203,7 @@ async function api(url, options={}) {
 }
 function run(fn) { return Promise.resolve().then(fn).catch(error=>{ if (error.message==='请重新登录') return; showNotice(error.network ? '网络不可用，请检查 Tailscale 连接' : error.message || '操作失败，请稍后再试',()=>run(fn)); }); }
 function json(method, body) { return {method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}; }
-function setPage(page) { view.classList.remove('meal-transition'); clearTimeout(methodTimer); cleanupPantry(); clearTimeout(state.poll); state.page=page; overlay.hidden=true; renderNav(); syncClock(); refreshTasks(); }
+function setPage(page) { view.classList.remove('meal-transition'); clearTimeout(methodTimer); cleanupPantry(); clearTimeout(state.poll); state.page=page; overlay.hidden=true; renderNav(); renderCapsule(); if(page!=='meal'){if(deferredResults.length){const next=deferredResults.shift();showResult(next.result,next.persist);} handoffNext();} syncClock(); refreshTasks(); }
 function icon(name) { return `<svg class="nav-icon" aria-hidden="true"><use href="#icon-${name}"></use></svg>`; }
 function renderNav() { nav.hidden=state.page==='meal'; nav.innerHTML=`<button data-nav="calendar" class="${state.page==='calendar'||state.page==='day'?'active':''}">${icon('calendar')}<span>日历</span></button><button data-nav="stats" class="${state.page==='stats'?'active':''}">${icon('stats')}<span>统计</span></button><button class="add fab" data-action="add-meal" aria-label="添加一餐">${icon('plus')}</button><button data-nav="pantry" class="${state.page==='pantry'?'active':''}">${icon('pantry')}<span>储藏库</span></button><button data-nav="settings" class="${state.page==='settings'?'active':''}">${icon('settings')}<span>设置</span></button>`; }
 
@@ -243,12 +249,12 @@ async function dayPage() {
   const hint=view.querySelector('#drop-hint'); if(hint) hint.hidden=window.innerWidth<=640;
 }
 function normalizeItem(i) { const grams=Number(i.grams)||0; return {...i,is_oil:!!i.is_oil,grams,baseGrams:grams,baseKcal:Number(i.kcal)||0,baseProtein:Number(i.protein)||0,baseFat:Number(i.fat)||0,baseCarb:Number(i.carb)||0}; }
-async function openMeal(id) { setPage('meal'); loading(); state.pollCount=0; state.lastMealSig=null; state.meal=null; state.mealId=String(id); state.pendingSince=null; await loadMeal(id); }
+async function openMeal(id) { setPage('meal'); loading(); view.classList.add('meal-entry'); setTimeout(()=>view.classList.remove('meal-entry'),260); state.pollCount=0; state.lastMealSig=null; state.meal=null; state.mealId=String(id); state.pendingSince=null; await loadMeal(id); }
 async function loadMeal(id) {
   const meal=await api(`/api/meals/${encodeURIComponent(id)}`); if(state.page!=='meal'||state.mealId!==String(id))return;
   clearTimeout(state.poll);
   updateTask(meal); const photos=meal.photos||[], pending=photos.some(p=>p.status==='pending') || (!photos.length && meal.status==='pending');
-  const sig=JSON.stringify([meal.status,meal.items,meal.est_kcal,meal.est_protein,meal.photo_url,meal.oil_mode,photos.map(({pending_seconds,...p})=>p)]);
+  const sig=JSON.stringify([meal.status,meal.items,meal.est_kcal,meal.est_protein,meal.photo_url,meal.oil_mode,photos.map(({pending_seconds,processing_seconds,...p})=>p)]);
   if(pending) state.poll=setTimeout(()=>run(()=>loadMeal(id)),1500);
   if(sig===state.lastMealSig)return;
   state.lastMealSig=sig; state.meal=meal; state.items=(meal.items||[]).map(normalizeItem);
@@ -265,7 +271,7 @@ function renderMeal() {
   const m=state.meal, photos=m.photos||[], pending=m.status==='pending' && !state.items.length, failed=m.status==='failed' && !state.items.length && !photos.length, unmatched=state.items.filter(i=>i.matched===false && !i.manual && !i.is_oil).length, sum=totals();
   const duplicate=state.items.filter(i=>i.possible_duplicate).length, processing=photos.filter(p=>p.status==='pending').length, recognized=photos.filter(p=>p.role==='recognize');
   let content;
-  if(pending) content='<div class="status-state"><div class="status-icon">◌</div><strong>本地识别中…<span id="recognition-elapsed"> 0 秒</span></strong><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>';
+  if(pending) content=`<div class="status-state"><div class="status-icon">◌</div><strong>${photos.some(p=>p.processing_at)?'本地识别中…<span id="recognition-elapsed"> 0 秒</span>':'排队中'}</strong><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>`;
   else if(failed) content='<div class="status-state error-state"><div class="status-icon">!</div><strong>识别失败，照片已保留</strong><p class="sub">可以尝试重新识别这张照片</p><button class="secondary" data-action="retry-recognition">重试识别</button></div>';
   else content=`${duplicate?`<div class="warning">有 ${duplicate} 项来自不同照片但名称相同，可能是重复，请自行删除多余的一条</div>`:''}${unmatched?`<div class="warning">${unmatched} 项没匹配到食物库，已按类别粗估，点名称可替换成准确食物</div>`:''}<div class="row between"><h2 id="food-details">食物明细</h2><div class="meal-heading-right">${m.oil_mode!=='auto'?'<button class="text-button" data-action="oil-auto">恢复自动</button>':''}<strong class="meal-nutrition-kcal">${kcal(sum.kcal)} kcal</strong></div></div>${mealNutrition()}<div id="items">${state.items.map((i,index)=>{const v=itemValues(i);return `<div class="item"><div class="item-main"><span class="${i.matched===false && !i.manual && !i.is_oil?'unmatched':'muted'}">${i.matched===false && !i.manual && !i.is_oil?'●':''}</span>${i.thumb_url?image(i.thumb_url,'item-thumb','食物照片'):''}<button class="item-name" ${i.is_oil?'disabled':`data-replace="${index}"`}>${esc(i.name_norm || i.name_raw || '选择食物')}</button><input aria-label="克数" type="number" min="0" step="10" value="${esc(i.grams)}" data-grams="${index}"><span class="small muted">g</span>${hidesMethod(i)?'<span class="method-placeholder small muted">—</span>':`<select aria-label="烹饪方法" data-method="${index}">${methods.map(method=>`<option ${i.method===method?'selected':''}>${method}</option>`).join('')}</select>`}<button class="icon-button" data-edit="${index}" aria-label="编辑营养数据">✎</button><button class="remove" data-remove="${index}" aria-label="删除食物">×</button></div><div class="item-meta">${kcal(v.kcal)} kcal · 蛋白 ${protein(v.protein)} g${itemBadges(i)}</div></div>`;}).join('')}</div><button class="text-button section" data-action="add-food">＋ 添加食物</button>`;
   const low=m.est_kcal_low, high=m.est_kcal_high;
@@ -529,7 +535,7 @@ async function openLabelCrop(file, form) {
   } catch(error) { source?.close?.(); showNotice('无法读取照片，请重试'); }
 }
 async function uploadMealPhoto(file,id) {
-  if(!file)return; const button=view.querySelector('[data-action="meal-photo"]'); if(button){button.disabled=true;button.textContent='上传中…';}
+  if(!file)return; if(file.size>20*1024*1024){showNotice('图片不能大于 20 MB');return;} const button=view.querySelector('[data-action="meal-photo"]'); if(button){button.disabled=true;button.textContent='上传中…';}
   try { const body=new FormData(); body.append('photo',file); await api(`/api/meals/${encodeURIComponent(id)}/photo`,{method:'POST',body}); if(state.page==='meal'&&String(state.meal?.id)===String(id))await loadMeal(id); }
   catch(error){if(button?.isConnected){button.disabled=false;button.innerHTML='＋ 加一张照片（仅存档）<small>照片不做识别，不改变营养数值</small>';} if(error.message!=='请重新登录')showNotice('照片上传失败，请重试',()=>run(()=>uploadMealPhoto(file,id)));}
 }
@@ -547,11 +553,8 @@ async function preparePhotos(files,selected) {
   selected.processing=true; const started=Date.now();
   for(let i=0;i<files.length;i++) {
     if(photoSelection!==selected)break;
-    selected.message=`正在处理 ${i+1}/${files.length}… · ${Math.floor((Date.now()-started)/1000)} 秒`; renderPhotoSelection();
-    const timer=addTick(()=>{if(photoSelection===selected){selected.message=`正在处理 ${i+1}/${files.length}… · ${Math.floor((Date.now()-started)/1000)} 秒`; updatePhotoUploadUI();}});
-    let photo=files[i];
-    try { const compressed=await compressImage(photo); if(compressed.blob.size<=photo.size)photo=compressed.blob; } catch (_) { /* Keep the original when decoding or compression fails. */ }
-    stopTick(timer);
+    const photo=files[i];
+    if(photo.size>20*1024*1024){showNotice('图片不能大于 20 MB');continue;}
     if(photoSelection!==selected)break;
     selected.files.push({file:files[i],photo,url:URL.createObjectURL(photo),role:selected.mealId?'archive':'recognize',status:'pending'});
   }
@@ -577,13 +580,14 @@ function renderPhotoSelection() {
   sheet(`<div class="sheet-head"><h2>已选 ${selected.files.length} 张 · 识别 ${count} 张</h2><button class="icon-button" data-action="close-photo-preview" aria-label="关闭" ${selected.processing?'disabled':''}>×</button></div><div id="photo-leave-confirm"></div><p class="sub">营养成分表请选「仅存档」，并用设置→储藏库→拍营养成分表</p><div class="preview-list">${selected.files.map((p,i)=>`<div class="preview-row"><img src="${esc(p.url)}" alt="" class="preview-thumb"><span class="preview-name">${esc(p.file.name||`照片 ${i+1}`)}</span><button class="secondary" data-preview-role="${i}" aria-label="切换照片角色" ${busy?'disabled':''}>${p.role==='recognize'?'识别':'仅存档'}</button><button class="remove" data-preview-remove="${i}" aria-label="删除照片" ${busy?'disabled':''}>×</button></div>`).join('')}</div><button class="text-button" data-action="photo-add-more" ${busy?'disabled':''}>＋ 继续添加</button>${over?'<p class="danger small">最多 10 张，其中识别最多 5 张</p>':''}<div id="photo-selection-status" aria-live="polite"></div><button class="primary photo-submit" data-action="photo-submit" ${over||!selected.files.length||busy?'disabled':''}>上传 ${selected.files.length} 张</button>`);
   updatePhotoUploadUI();
 }
+function totalUploadPercent(previous, index, total, fraction) { return Math.max(previous, Math.round((index+fraction)/total*100)); }
 function postPhoto(upload,p) {
   const form=new FormData(); form.append('photos',p.photo,p.photo===p.file?p.file.name:'photo.jpg'); form.append('roles',JSON.stringify([p.role]));
   if(!upload.mealId)form.append('eaten_at',upload.eatenAt);
   return new Promise((resolve,reject)=>{
     const xhr=new XMLHttpRequest(); upload.xhr=xhr;
     xhr.open('POST',upload.mealId?`/api/meals/${encodeURIComponent(upload.mealId)}/photos`:'/api/meals/batch'); xhr.timeout=60000;
-    xhr.upload.onprogress=e=>{if(e.lengthComputable){upload.loaded=e.loaded; upload.bytes=e.total; upload.percent=Math.round(e.loaded/e.total*100); updatePhotoUploadUI();}};
+    xhr.upload.onprogress=e=>{if(e.lengthComputable){upload.loaded=e.loaded; upload.bytes=e.total; upload.percent=totalUploadPercent(upload.percent,upload.index,upload.total,e.loaded/e.total); updatePhotoUploadUI();}};
     xhr.onload=()=>{if(xhr.status===401){location.href='/login';reject(new Error('请重新登录'));return;} if(xhr.status<200||xhr.status>=300){reject(new Error('上传失败'));return;} try {const data=JSON.parse(xhr.responseText); if(!upload.mealId&&!data.id)throw new Error('上传失败'); resolve(data);}catch(_){reject(new Error('上传失败'));}};
     xhr.onerror=xhr.ontimeout=xhr.onabort=()=>reject(new Error('上传失败')); xhr.send(form);
   });
@@ -602,15 +606,15 @@ async function submitPhotos(button, retryIndex=null) {
   if(retryIndex===null && selected) { photoSelection=selected; renderPhotoSelection(); photoSelection=null; }
   for(let n=0;n<indexes.length;n++) {
     if(upload.cancelled)break;
-    const p=upload.files[indexes[n]]; upload.index=n; upload.current=p; upload.loaded=0; upload.bytes=p.photo.size; upload.percent=0; p.status='uploading'; updatePhotoUploadUI();
+    const p=upload.files[indexes[n]]; upload.index=n; upload.current=p; upload.loaded=0; upload.bytes=p.photo.size; p.status='uploading'; updatePhotoUploadUI();
     try {
       const result=await postPhoto(upload,p); p.status='success';
-      if(!upload.mealId) { upload.mealId=result.id; task.id=String(result.id); tasks.delete('upload'); tasks.set(task.id,task); refreshTasks(); photoSelection=null; overlay.hidden=true; openMeal(upload.mealId).catch(()=>showNotice('加载餐食失败')); }
+      if(!upload.mealId) { upload.mealId=result.id; task.id=String(result.id); tasks.delete('upload'); tasks.set(task.id,task); refreshTasks(); photoSelection=null; overlay.hidden=true; }
       else if(state.page==='meal'&&state.mealId===String(upload.mealId)) { overlay.hidden=true; state.lastMealSig=null; loadMeal(upload.mealId).catch(()=>{}); }
     } catch(error) { p.status='failed'; if(error.message==='请重新登录')break; }
     upload.xhr=null; updatePhotoUploadUI();
   }
-  upload.running=false; upload.current=null; task.upload=null; task.uploadFinished=!upload.cancelled; if(task.id)refreshTasks(); updatePhotoUploadUI();
+  upload.running=false; upload.current=null; if(upload.mealId && retryIndex===null && !upload.cancelled && state.page!=='meal')openMeal(upload.mealId).catch(()=>showNotice('加载餐食失败')); task.upload=null; task.uploadFinished=!upload.cancelled; if(task.id)refreshTasks(); updatePhotoUploadUI();
   const success=upload.files.filter(p=>p.status==='success').length, failed=upload.files.filter(p=>p.status!=='success').length;
   if(!upload.mealId) { photoSelection={mealId:null,files:upload.files,date:upload.eatenAt.slice(0,10),processing:false}; renderPhotoSelection(); }
   if(failed&&!upload.cancelled){task.uploadFinished=false; overlay.hidden=true; finishTask(task,true);} else if(upload.cancelled&&!task.id){tasks.delete('upload');renderCapsule();}
@@ -618,12 +622,12 @@ async function submitPhotos(button, retryIndex=null) {
 }
 function photoActionSheet(index) {
   const p=state.meal.photos[index]; if(!p)return;
-  sheet(`<div class="sheet-head"><h2>照片操作</h2><button class="icon-button" data-action="close-sheet">×</button></div><button class="action-row" data-photo-role="${index}">${p.role==='recognize'?'识别 → 仅存档':'仅存档 → 识别'}</button>${(p.status==='failed'||(p.status==='pending'&&seconds(p)>=180))?`<button class="action-row" data-photo-retry="${index}">重试识别</button>`:''}<button class="action-row danger" data-photo-delete-ask="${index}">删除这张照片</button><div id="photo-confirm"></div>`);
+  sheet(`<div class="sheet-head"><h2>照片操作</h2><button class="icon-button" data-action="close-sheet">×</button></div><button class="action-row" data-photo-role="${index}">${p.role==='recognize'?'识别 → 仅存档':'仅存档 → 识别'}</button>${(p.status==='failed'||(p.status==='pending'&&p.processing_at&&seconds(p)>=180))?`<button class="action-row" data-photo-retry="${index}">重试识别</button>`:''}<button class="action-row danger" data-photo-delete-ask="${index}">删除这张照片</button><div id="photo-confirm"></div>`);
 }
 function showPhotoViewer(index) {
   const photos=state.meal.photos; if(!photos[index])return;
-  overlay.hidden=false; overlay.innerHTML=`<div class="photo-viewer" data-viewer-close><div class="photo-viewer-strip">${photos.map(p=>image(p.photo_url,'viewer-image')).join('')}</div><button class="photo-viewer-close" data-action="close-sheet" aria-label="关闭">×</button></div>`;
-  const strip=overlay.querySelector('.photo-viewer-strip'); requestAnimationFrame(()=>{strip.scrollLeft=index*strip.clientWidth;});
+  overlay.hidden=false; overlay.innerHTML=`<div class="photo-viewer" data-viewer-close><div class="photo-viewer-strip">${photos.map(p=>image(p.view_url||p.photo_url,'viewer-image')).join('')}</div><button class="photo-viewer-close" data-action="close-sheet" aria-label="关闭">×</button></div>`;
+  const strip=overlay.querySelector('.photo-viewer-strip'); setTimeout(()=>{strip.scrollLeft=index*strip.clientWidth;},0);
 }
 function shiftMonth(delta) { view.dataset.direction=delta>0?'next':'prev'; const [y,m]=state.month.split('-').map(Number); state.month=monthKey(new Date(y,m-1+delta,1)); run(calendar); }
 function backToDay() { if(state.meal?.eaten_at) { const d=new Date(state.meal.eaten_at); if(!Number.isNaN(d.getTime()))state.date=dateKey(d); } state.month=state.date.slice(0,7); run(dayPage); }
@@ -771,12 +775,10 @@ function uploadFile(file) {
   const date=state.page==='day'?state.date:dateKey(new Date()), now=new Date(), time=`${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
   const status=message=>{showNotice(message); clearTimeout(noticeTimer);};
   (async()=>{
-    status('正在压缩…');
-    let photo=file, fallback=false;
-    try { const compressed=await compressImage(file); if(compressed.blob.size<=file.size)photo=compressed.blob; }
-    catch (_) { fallback=true; }
+    if(file.size>20*1024*1024){showNotice('图片不能大于 20 MB');return;}
+    const photo=file;
     const form=new FormData(); form.append('photo',photo,photo===file?file.name:'photo.jpg'); form.append('eaten_at',`${date}T${time}`);
-    const progress=percent=>status(`${fallback?'这张图无法压缩，按原图上传 · ':''}正在上传 ${percent}%`);
+    const progress=percent=>status(`正在上传 ${percent}%`);
     progress(0);
     let result;
     try { result=await new Promise((resolve,reject)=>{

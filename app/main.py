@@ -37,7 +37,8 @@ async def lifespan(_: FastAPI):
     """在应用启动时校验密钥并初始化数据库。"""
     validate_security_settings()
     db.init_db()
-    from app.routers.meals import start_watchdog
+    from app.routers.meals import start_watchdog, recover_interrupted
+    recover_interrupted()
     stop_watchdog = start_watchdog()
     try:
         yield

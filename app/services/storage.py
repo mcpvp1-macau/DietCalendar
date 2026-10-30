@@ -5,9 +5,9 @@ import uuid
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, gettempdir
 
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps, ImageCms, UnidentifiedImageError
 
 from app.services import images
 
@@ -65,6 +65,11 @@ def save_upload(data: bytes, when: datetime) -> tuple[str, str]:
         source_path.write_bytes(data)
         images.to_jpeg(source_path, display, max_side=1024)
     images.thumbnail(display, thumb, max_side=400)
+    key = f"{day}/{stem}.jpg"
+    encode_vlm(data, directory / f"{stem}_vlm.jpg", 1024, 92)
+    fd = os.open(raw_path(key), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as temporary_raw:
+        temporary_raw.write(data)
     return f"{day}/{stem}.jpg", f"{day}/{stem}_t.jpg"
 
 
@@ -76,3 +81,39 @@ def photo_path(key: str) -> Path:
 def media_url(key: str) -> str:
     """返回需要登录后访问的媒体 URL。"""
     return "/api/media/" + key.lstrip("/")
+
+
+def raw_path(key: str) -> Path:
+    return Path(gettempdir()) / ("dietcal-upload-" + Path(key).stem)
+
+
+def encode_vlm(data: bytes, destination: Path, size: int, quality: int) -> None:
+    with Image.open(BytesIO(data)) as source:
+        image = ImageOps.exif_transpose(source)
+        profile = image.info.get("icc_profile")
+        if profile:
+            try:
+                image = ImageCms.profileToProfile(image, ImageCms.ImageCmsProfile(BytesIO(profile)), ImageCms.createProfile("sRGB"), outputMode="RGB")
+            except (OSError, ValueError, ImageCms.PyCMSError):
+                image = image.convert("RGB")
+        else:
+            image = image.convert("RGB")
+        image.thumbnail((size, size), Image.Resampling.LANCZOS)
+        image.save(destination, format="JPEG", quality=quality, subsampling=0, optimize=True, progressive=False, exif=b"")
+
+
+def vlm_path(key: str) -> Path:
+    display = photo_path(key)
+    target = display.with_name(display.stem + "_vlm.jpg")
+    if not target.exists():
+        encode_vlm(display.read_bytes(), target, 1024, 92)
+    return target
+
+
+def view_key(key: str) -> str:
+    display = photo_path(key)
+    for ext in (".jpg", ".jpeg", ".png", ".webp", ".heic"):
+        candidate = display.with_name(display.stem + "_orig" + ext)
+        if candidate.exists():
+            return str(Path(key).with_name(candidate.name))
+    return key

@@ -87,7 +87,7 @@ html,body{min-height:100dvh;overflow-x:hidden}body{font-size:var(--text-15);line
 .photo-viewer{position:fixed;inset:0;z-index:12;background:var(--fg);display:flex;align-items:center}.photo-viewer-strip{display:flex;width:100%;height:100%;overflow-x:auto;scroll-snap-type:x mandatory;align-items:center}.viewer-image{width:100%;height:auto;max-height:85dvh;object-fit:contain;flex:0 0 100%;scroll-snap-align:start}.photo-viewer-close{position:absolute;right:12px;top:12px;background:var(--surface);border-radius:50%;width:44px;height:44px;font-size:24px}
 .photo-progress{margin-top:12px;font-size:14px}.photo-progress-track{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:6px 0}.photo-progress-track div{height:100%;background:var(--accent)}
 .task-capsule{position:fixed;z-index:7;display:flex;flex-direction:column;gap:5px;max-width:calc(100vw - 16px);padding:11px 14px;border-radius:24px;background:var(--surface);color:var(--fg);box-shadow:var(--shadow-2);border:1px solid var(--line);font-size:13px;font-weight:700;touch-action:none;user-select:none}
-.task-capsule[hidden],#app:has(#overlay:not([hidden])) .task-capsule{display:none}
+.task-capsule[hidden]{display:none}
 .capsule-track{display:block;width:100%;height:3px;background:var(--line);border-radius:3px;overflow:hidden}.capsule-track span{display:block;height:100%;background:var(--accent)}
 
 .task-capsule.capsule-exit{opacity:0;transform:scale(.92) translateY(4px);transition:opacity 240ms cubic-bezier(.4,0,1,1),transform 240ms cubic-bezier(.4,0,1,1);pointer-events:none}
@@ -97,3 +97,9 @@ html,body{min-height:100dvh;overflow-x:hidden}body{font-size:var(--text-15);line
 .result-open{display:flex;align-items:center;gap:8px;justify-content:space-between;flex:1;min-width:0;min-height:56px;padding:8px 4px 8px 14px;text-align:left;background:transparent;font-size:13px}.result-open b{color:var(--accent);white-space:nowrap}.result-close{align-self:stretch;min-width:40px;background:transparent;font-size:22px}
 #view.has-result{padding-top:calc(env(safe-area-inset-top) + 88px)}
 @media(prefers-reduced-motion:reduce){.task-capsule.capsule-exit,.result-bar,.result-bar.leaving{transition:none}}
+
+.task-capsule{box-sizing:border-box;width:min(252px,calc(100vw - 32px));height:56px;padding:8px 12px;border-radius:20px;gap:2px;overflow:hidden;font-variant-numeric:tabular-nums}
+.capsule-seconds{display:inline-block;width:4em;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.meal-entry{animation:meal-entry 240ms cubic-bezier(.2,0,0,1)}
+@keyframes meal-entry{from{transform:translateX(16px);opacity:.96}to{transform:translateX(0);opacity:1}}
+@media(prefers-reduced-motion:reduce){.meal-entry{animation:none}}

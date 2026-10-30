@@ -178,6 +178,6 @@ def test_v2_database_migrates_manual_column(tmp_path, monkeypatch):
     conn = db.connect()
     try:
         assert "manual" in {row["name"] for row in conn.execute("PRAGMA table_info(items)")}
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 12
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 13
     finally:
         conn.close()

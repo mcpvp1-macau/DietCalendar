@@ -65,7 +65,7 @@ def test_migration_and_repeat(tmp_path, monkeypatch):
     db.init_db()
     db.init_db()
     conn = db.connect()
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 12
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 13
     assert [
         tuple(r)
         for r in conn.execute("SELECT role,status,result_count FROM meal_photos ORDER BY meal_id")
@@ -199,7 +199,7 @@ def test_watchdog_and_retry(setup):
             conn.execute(sql, args)
         conn.close()
     def expire():
-        update("UPDATE meal_photos SET pending_since=datetime('now','localtime','-10 minutes') WHERE id=?", (pid,))
+        update("UPDATE meal_photos SET pending_since=datetime('now','localtime','-10 minutes'),processing_at=datetime('now','localtime','-10 minutes') WHERE id=?", (pid,))
     update("UPDATE meal_photos SET status='pending',attempts=0 WHERE id=?", (pid,))
     for attempt in (1, 2):
         expire()
@@ -223,3 +223,22 @@ def test_watchdog_and_retry(setup):
     assert response.status_code == 409 and response.json()["detail"] == "这张照片已经识别完成"
     response = client.post(f"/api/meals/{mid}/photos/{archive}/retry")
     assert response.status_code == 409 and response.json()["detail"] == "仅存档的照片不参与识别"
+
+
+def test_processing_state_and_empty_retry(setup):
+    from app.routers import meals
+    client, data, monkeypatch = setup
+    seen = []
+    def estimate(path):
+        conn = db.connect()
+        row = conn.execute("SELECT * FROM meal_photos WHERE status='pending'").fetchone()
+        seen.append((row['processing_at'], path.name, path.parent))
+        conn.close()
+        return {'items': []} if len(seen) < 2 else {'items': [{'name': '米饭', 'grams': 100}]}
+    monkeypatch.setattr(vision, 'estimate', estimate)
+    result = upload(client, data, ['recognize']).json()
+    photo = client.get(f"/api/meals/{result['id']}").json()['photos'][0]
+    assert all(x[0] for x in seen) and seen[0][1].endswith('_vlm.jpg')
+    assert seen[1][1] == '1280q92.jpg' and not seen[1][2].exists()
+    assert photo['status'] == 'ready' and photo['processing_at'] is None
+    assert photo['winning_variant'] == '1280q92'

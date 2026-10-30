@@ -50,6 +50,10 @@ class PhotoOut(BaseModel):
     id: int
     photo_url: str
     thumb_url: str | None = None
+    view_url: str | None = None
+    processing_at: str | None = None
+    processing_seconds: int | None = None
+    winning_variant: str | None = None
     position: int
     role: Literal["recognize", "archive"]
     status: str
