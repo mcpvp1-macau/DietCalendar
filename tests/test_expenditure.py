@@ -47,6 +47,72 @@ def test_manual_and_day(client):
     assert client.delete(f'/api/weight/{day}').status_code == 204
 
 
+def _insert_intake(day: str, kcal: float) -> None:
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO meals(eaten_at, slot, est_kcal) VALUES(?, 'lunch', ?)",
+            (f'{day}T12:00:00', kcal),
+        )
+
+
+def _set_deficit_target(client, deficit_kcal: float = 800) -> None:
+    response = client.put(
+        '/api/targets',
+        json={
+            'kcal': 2100,
+            'protein_g': 130,
+            'carb_g': 250,
+            'fat_g': 70,
+            'deficit_kcal': deficit_kcal,
+        },
+    )
+    assert response.status_code == 200
+
+
+def test_remaining_kcal_deficit_mode_subtracts_intake(client):
+    day = _local_today().isoformat()
+    _set_deficit_target(client)
+    client.put(f'/api/expenditure/{day}', json={'total_kcal': 2931})
+    _insert_intake(day, 2110.83)
+
+    body = client.get(f'/api/day/{day}').json()
+
+    assert body['remaining_kcal'] == pytest.approx(20.17, abs=0.05)
+
+
+def test_remaining_kcal_deficit_mode_zero_intake(client):
+    day = _local_today().isoformat()
+    _set_deficit_target(client)
+    client.put(f'/api/expenditure/{day}', json={'total_kcal': 2931})
+
+    body = client.get(f'/api/day/{day}').json()
+
+    assert body['intake_kcal'] == 0
+    assert body['remaining_kcal'] == pytest.approx(2131)
+
+
+def test_remaining_kcal_deficit_mode_can_be_negative(client):
+    day = _local_today().isoformat()
+    _set_deficit_target(client)
+    client.put(f'/api/expenditure/{day}', json={'total_kcal': 2931})
+    _insert_intake(day, 2500)
+
+    body = client.get(f'/api/day/{day}').json()
+
+    assert body['remaining_kcal'] == pytest.approx(-369)
+
+
+def test_remaining_kcal_fixed_mode_subtracts_intake(client):
+    day = _local_today().isoformat()
+    _set_deficit_target(client)
+    _insert_intake(day, 500)
+
+    body = client.get(f'/api/day/{day}').json()
+
+    assert body['target_mode'] == 'fixed'
+    assert body['remaining_kcal'] == pytest.approx(1600)
+
+
 def test_import_stats_and_zip(client):
     a = (_local_today() - timedelta(days=1)).isoformat()
     b = _local_today().isoformat()

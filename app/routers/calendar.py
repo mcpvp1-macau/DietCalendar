@@ -175,10 +175,16 @@ async def get_day(day: str) -> dict[str, object]:
         expenditure = float(row[0]) if row else None
         last_sample_at = row[1] if row else None
         expenditure_partial = expenditure is not None and selected == _local_today() and (not last_sample_at or last_sample_at < "23:59")
+        target_mode = "deficit" if expenditure is not None else "fixed"
+        remaining_kcal = (
+            expenditure - target["deficit_kcal"] - intake
+            if expenditure is not None
+            else target["kcal"] - intake
+        )
         return {"intake_kcal": intake, "expenditure_kcal": expenditure,
                 **dict(zip(("protein_g", "fat_g", "carb_g", "fiber_g"), (round(float(v), 1) for v in macros))),
                 "targets": {k: target[k] for k in ("kcal", "protein_g", "carb_g", "fat_g", "deficit_kcal")},
                 "delta_kcal": intake - expenditure if expenditure is not None else None,
-                "remaining_kcal": expenditure - target["deficit_kcal"] if expenditure is not None else target["kcal"] - intake,
-                "target_mode": "deficit" if expenditure is not None else "fixed",
+                "remaining_kcal": remaining_kcal,
+                "target_mode": target_mode,
                 "expenditure_partial": expenditure_partial}
