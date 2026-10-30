@@ -98,8 +98,20 @@ html,body{min-height:100dvh;overflow-x:hidden}body{font-size:var(--text-15);line
 #view.has-result{padding-top:calc(env(safe-area-inset-top) + 88px)}
 @media(prefers-reduced-motion:reduce){.task-capsule.capsule-exit,.result-bar,.result-bar.leaving{transition:none}}
 
-.task-capsule{box-sizing:border-box;width:min(252px,calc(100vw - 32px));height:56px;padding:8px 12px;border-radius:20px;gap:2px;overflow:hidden;font-variant-numeric:tabular-nums}
-.capsule-seconds{display:inline-block;width:4em;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.task-capsule{width:88px;height:88px;max-width:none;padding:0;border-radius:50%;display:grid;place-items:center;overflow:hidden;font-variant-numeric:tabular-nums}
+.capsule-ring{width:64px;height:64px;transform:rotate(-90deg);overflow:visible}
+.capsule-ring circle{fill:none;stroke-width:6}
+.ring-track{stroke:var(--line)}.ring-progress{stroke:var(--accent);stroke-linecap:round}.ring-progress.queued{stroke-linecap:butt}
+.capsule-content{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;white-space:nowrap}
+.capsule-content b{font-size:15px;line-height:18px}.capsule-content small{font-size:8px;line-height:10px;color:var(--fg)}
+.recognition-icon{position:relative;background:none;font-size:12px;font-variant-numeric:tabular-nums}
+.recognition-ring{position:absolute;inset:0;width:64px;height:64px;transform:rotate(-90deg)}
+.recognition-ring circle{fill:none;stroke-width:5}.recognition-track{stroke:var(--line)}
+.recognition-arc{stroke:var(--accent);stroke-linecap:round;stroke-dasharray:50 100}
+.is-running .recognition-arc{animation:recognition-breathe 2.4s ease-in-out infinite}
+.is-queued .recognition-track{stroke-dasharray:3 5}.is-queued .recognition-arc{display:none}
+@keyframes recognition-breathe{0%,100%{opacity:.55;stroke-dasharray:30 100}50%{opacity:1;stroke-dasharray:70 100}}
+@media(prefers-reduced-motion:reduce){.is-running .recognition-arc{animation:none}}
 .meal-entry{animation:meal-entry 240ms cubic-bezier(.2,0,0,1)}
 @keyframes meal-entry{from{transform:translateX(16px);opacity:.96}to{transform:translateX(0);opacity:1}}
 @media(prefers-reduced-motion:reduce){.meal-entry{animation:none}}
@@ -107,5 +119,9 @@ html,body{overflow-x:clip}
 .meal-head-sentinel{height:1px;margin:-11px 0 10px;visibility:hidden;pointer-events:none}
 .meal-head{position:sticky;top:env(safe-area-inset-top);z-index:4;background:var(--bg);padding:10px 0 8px;margin:-10px 0 0;border-bottom:1px solid transparent}
 .meal-head.stuck{border-bottom-color:var(--line)}
-.meal-time{display:flex;align-items:center;margin-left:54px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
-.meal-time .icon-button{font-size:17px}
+.meal-time{display:flex;align-items:center;justify-content:center;gap:6px;margin:2px 0 0;font-size:15px;color:var(--fg);font-variant-numeric:tabular-nums}
+.meal-time button{min-width:32px;min-height:32px;font-size:15px;color:var(--muted)}
+
+.calendar-sentinel{height:1px;margin:0 0 -1px;visibility:hidden;pointer-events:none}
+.calendar-sticky{position:sticky;top:0;z-index:4;background:var(--bg);padding:8px 0 6px;margin:-8px 0 -6px}
+.calendar-sticky.stuck{box-shadow:0 1px 0 var(--line)}
