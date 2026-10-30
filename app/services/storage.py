@@ -18,6 +18,8 @@ class StorageError(ValueError):
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+VLM_SIZE = 2048
+VLM_QUALITY = 92
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".heic", ".png", ".webp"}
 
 
@@ -66,7 +68,7 @@ def save_upload(data: bytes, when: datetime) -> tuple[str, str]:
         images.to_jpeg(source_path, display, max_side=1024)
     images.thumbnail(display, thumb, max_side=400)
     key = f"{day}/{stem}.jpg"
-    encode_vlm(data, directory / f"{stem}_vlm.jpg", 1024, 92)
+    encode_vlm(data, directory / f"{stem}_vlm.jpg", VLM_SIZE, VLM_QUALITY)
     fd = os.open(raw_path(key), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as temporary_raw:
         temporary_raw.write(data)
@@ -106,7 +108,12 @@ def vlm_path(key: str) -> Path:
     display = photo_path(key)
     target = display.with_name(display.stem + "_vlm.jpg")
     if not target.exists():
-        encode_vlm(display.read_bytes(), target, 1024, 92)
+        source = raw_path(key)
+        if not source.exists():
+            source = photo_path(view_key(key))
+            if source == display:
+                raise StorageError("缺少原始上传和归档图，无法生成识别图")
+        encode_vlm(source.read_bytes(), target, VLM_SIZE, VLM_QUALITY)
     return target
 
 

@@ -88,6 +88,9 @@ def test_batch_duplicate_edit_delete_and_retry(setup):
     photos = meal["photos"]
     assert [p["position"] for p in photos] == [0, 1, 2]
     assert [p["status"] for p in photos] == ["ready", "ready", "skipped"]
+    assert [p["winning_variant"] for p in photos[:2]] == ["2048q92", "2048q92"]
+    archive_key = photos[2]["photo_url"].removeprefix("/api/media/")
+    assert not storage.raw_path(archive_key).exists()
     assert all(i["possible_duplicate"] and i["source_photo_id"] for i in meal["items"])
     item = meal["items"][0]
     item.update(manual=True, kcal=777)
@@ -234,11 +237,11 @@ def test_processing_state_and_empty_retry(setup):
         row = conn.execute("SELECT * FROM meal_photos WHERE status='pending'").fetchone()
         seen.append((row['processing_at'], path.name, path.parent))
         conn.close()
-        return {'items': []} if len(seen) < 2 else {'items': [{'name': '米饭', 'grams': 100}]}
+        return {'items': []} if len(seen) < 3 else {'items': [{'name': '米饭', 'grams': 100}]}
     monkeypatch.setattr(vision, 'estimate', estimate)
     result = upload(client, data, ['recognize']).json()
     photo = client.get(f"/api/meals/{result['id']}").json()['photos'][0]
     assert all(x[0] for x in seen) and seen[0][1].endswith('_vlm.jpg')
-    assert seen[1][1] == '1280q92.jpg' and not seen[1][2].exists()
+    assert [x[1] for x in seen[1:]] == ['1280q92.jpg', '896q95.jpg'] and not seen[1][2].exists()
     assert photo['status'] == 'ready' and photo['processing_at'] is None
-    assert photo['winning_variant'] == '1280q92'
+    assert photo['winning_variant'] == '896q95'

@@ -363,13 +363,16 @@ def _process_photo(photo_id):
                 key = photo["photo_key"]
                 base = storage.vlm_path(key)
                 original = storage.raw_path(key)
-                source = original.read_bytes() if original.exists() else storage.photo_path(key).read_bytes()
+                archived = storage.photo_path(storage.view_key(key))
+                source = original.read_bytes() if original.exists() else (archived.read_bytes() if archived != storage.photo_path(key) else None)
                 raw = None
                 with TemporaryDirectory() as temporary:
-                    for attempt, (size, quality) in enumerate(((1024, 92), (1280, 92), (896, 95)), 1):
-                        variant = f"{size}q{quality}"
+                    for attempt, (size, quality) in enumerate(((storage.VLM_SIZE, storage.VLM_QUALITY), (1280, 92), (896, 95)), 1):
+                        variant = f"{size}q{quality}" if attempt > 1 or original.exists() else "stored_vlm"
                         path = base if attempt == 1 else Path(temporary) / f"{variant}.jpg"
                         if attempt > 1:
+                            if source is None:
+                                raise storage.StorageError("缺少原始上传和归档图，无法生成重试图")
                             storage.encode_vlm(source, path, size, quality)
                         attempt_started = time.monotonic()
                         try:
@@ -379,10 +382,14 @@ def _process_photo(photo_id):
                             raw = raw if isinstance(raw, dict) else {"items": raw}
                         except vision.VisionError as exc:
                             if str(exc) != "模型没有识别出食物":
+                                logger.warning("photo=%s attempt=%s variant=%s error=%s 用时=%.1fs", photo_id, attempt, variant, exc, time.monotonic()-attempt_started)
                                 raise
                             raw = {"items": []}
+                        except Exception:
+                            logger.exception("photo=%s attempt=%s variant=%s 用时=%.1fs", photo_id, attempt, variant, time.monotonic()-attempt_started)
+                            raise
                         count = len(raw.get("items", []))
-                        logger.info("photo=%s attempt=%s size=%s q=%s %s items=%s 用时=%.1fs", photo_id, attempt, size, quality, "ok" if count else "empty", count, time.monotonic()-attempt_started)
+                        logger.info("photo=%s attempt=%s variant=%s size=%s q=%s %s items=%s 用时=%.1fs", photo_id, attempt, variant, size, quality, "ok" if count else "empty", count, time.monotonic()-attempt_started)
                         if count:
                             break
                     if not raw.get("items"):
@@ -415,6 +422,7 @@ def _process_photo(photo_id):
                         (str(exc)[:200] or "识别失败", photo_id, photo["attempts"], photo["pending_since"]),
                     )
                     _status(conn, photo["meal_id"])
+                    cleanup_raw = bool(updated.rowcount)
                 logger.info("识别失败 photo=%s 用时=%.1fs error=%s", photo_id, time.monotonic()-started, str(exc)[:200] or "识别失败")
         finally:
             if photo is not None and cleanup_raw:
@@ -637,6 +645,9 @@ async def batch_meal(
         }
     finally:
         conn.close()
+    for (key, _), role in zip(saved, roles_list):
+        if role == "archive":
+            storage.raw_path(key).unlink(missing_ok=True)
     for pid in ids:
         background_tasks.add_task(_process_photo, pid)
     return result
@@ -682,6 +693,9 @@ async def add_photos(
         result = {"meal_id": meal_id, "photos": _photos(conn, meal_id)}
     finally:
         conn.close()
+    for (key, _), role in zip(saved, roles_list):
+        if role == "archive":
+            storage.raw_path(key).unlink(missing_ok=True)
     for pid in ids:
         background_tasks.add_task(_process_photo, pid)
     return result
@@ -807,6 +821,7 @@ async def meal_photo(meal_id: int, photo: UploadFile = File(...)) -> MealRespons
                 _status(conn, meal_id)
         row = _get_active_meal(conn, meal_id)
         items = _meal_items(conn, meal_id)
+        storage.raw_path(photo_key).unlink(missing_ok=True)
         return _meal_dict(conn, row, items)
     finally:
         conn.close()

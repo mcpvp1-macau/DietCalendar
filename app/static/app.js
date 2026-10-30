@@ -550,11 +550,13 @@ function choosePhotos(append=false) {
 }
 async function preparePhotos(files,selected) {
   if(!selected || !files.length || selected.processing)return;
-  selected.processing=true; const started=Date.now();
+  selected.processing=true; selected.message='正在处理照片…'; renderPhotoSelection();
   for(let i=0;i<files.length;i++) {
     if(photoSelection!==selected)break;
-    const photo=files[i];
-    if(photo.size>20*1024*1024){showNotice('图片不能大于 20 MB');continue;}
+    selected.message=`正在处理照片 ${i+1}/${files.length}…`; updatePhotoUploadUI();
+    const file=files[i];
+    if(file.size>20*1024*1024){showNotice('图片不能大于 20 MB');continue;}
+    const photo=await uploadPhoto(file);
     if(photoSelection!==selected)break;
     selected.files.push({file:files[i],photo,url:URL.createObjectURL(photo),role:selected.mealId?'archive':'recognize',status:'pending'});
   }
@@ -770,13 +772,17 @@ async function compressImage(file, maxSide=2048, quality=0.85) {
     return {blob,width,height};
   } finally { source?.close?.(); }
 }
+async function uploadPhoto(file) {
+  return file;
+}
 function uploadFile(file) {
   if(!file)return;
   const date=state.page==='day'?state.date:dateKey(new Date()), now=new Date(), time=`${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
   const status=message=>{showNotice(message); clearTimeout(noticeTimer);};
   (async()=>{
     if(file.size>20*1024*1024){showNotice('图片不能大于 20 MB');return;}
-    const photo=file;
+    status('正在处理照片…');
+    const photo=await uploadPhoto(file);
     const form=new FormData(); form.append('photo',photo,photo===file?file.name:'photo.jpg'); form.append('eaten_at',`${date}T${time}`);
     const progress=percent=>status(`正在上传 ${percent}%`);
     progress(0);
