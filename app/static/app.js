@@ -145,7 +145,7 @@ capsule.addEventListener('pointermove',e=>{if(!capsuleDrag)return; const dx=e.cl
 capsule.addEventListener('pointerup',e=>{if(!capsuleDrag)return; if(capsuleMoved){const r=capsule.getBoundingClientRect();placeCapsule(r.left,r.top,true);} else {const task=[...tasks.values()].find(t=>t.upload?.running||t.pending||t.failed||t.doneUntil>Date.now()); if(task?.id)run(()=>openMeal(task.id));} capsuleDrag=null; e.preventDefault();});
 capsule.addEventListener('pointercancel',()=>{capsuleDrag=null;});
 window.addEventListener('resize',()=>placeCapsule());
-document.addEventListener('visibilitychange',()=>{syncClock(); if(!document.hidden){const h=activeHandoff; if(h && (Date.now()-h.started>=1800 || (!capsule.isConnected && !document.querySelector('.result-bar'))))h.finish(); if(!resultBar)restoreResult(); refreshTasks();}});
+document.addEventListener('visibilitychange',()=>{syncClock(); if(!document.hidden){updateStickyHeads(); const h=activeHandoff; if(h && (Date.now()-h.started>=1800 || (!capsule.isConnected && !document.querySelector('.result-bar'))))h.finish(); if(!resultBar)restoreResult(); refreshTasks();}});
 function updateTask(meal, discover=false) {
   rememberPhotos(meal); const id=String(meal.id), photos=(meal.photos||[]).filter(p=>p.role==='recognize'), pending=photos.some(p=>p.status==='pending'), failed=photos.filter(p=>p.status==='failed').length;
   let task=tasks.get(id); if(!task && !pending && !discover)return; if(!task && !pending)return;
