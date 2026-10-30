@@ -14,9 +14,46 @@ let methodSaving = false;
 
 const capsule=document.createElement('button');
 capsule.type='button'; capsule.className='task-capsule'; capsule.hidden=true; capsule.setAttribute('aria-label','查看识别进度');
-document.querySelector('#app').insertBefore(capsule,nav);
+
 const tasks=new Map(), photoStarts=new Map(), tickers=new Set();
 let clockTimer=null, taskPoll=null, scanning=false, scanAgain=false, capsuleDrag=null, capsuleMoved=false;
+let handingOff=false, resultBar=null, resultTimer=null, resultRemoval=null;
+const resultQueue=[];
+const reducedMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+function closeResult(forget=true) {
+  clearTimeout(resultTimer); clearTimeout(resultRemoval);
+  if(forget)localStorage.removeItem('dietcal.lastResult');
+  const bar=resultBar; if(!bar)return; resultBar=null; bar.classList.add('leaving');
+  resultRemoval=setTimeout(()=>{bar.remove(); if(!resultBar)view.classList.remove('has-result');},reducedMotion()?0:200);
+}
+function removeResultNow() { clearTimeout(resultTimer); clearTimeout(resultRemoval); document.querySelectorAll('.result-bar').forEach(el=>el.remove()); resultBar=null; view.classList.remove('has-result'); }
+function showResult(result, persist=true) {
+  clearTimeout(resultTimer); clearTimeout(resultRemoval); document.querySelectorAll('.result-bar').forEach(el=>el.remove());
+  if(persist)localStorage.setItem('dietcal.lastResult',JSON.stringify(result));
+  const bar=document.createElement('div'); resultBar=bar; bar.className='result-bar';
+  bar.innerHTML=`<button class="result-open"><span>${esc(result.text)}</span><b>查看 ›</b></button><button class="result-close" aria-label="关闭">×</button>`;
+  document.querySelector('#app').appendChild(bar); view.classList.add('has-result');
+  bar.querySelector('.result-open').onclick=()=>run(async()=>{if(!result.id)return; await openMeal(result.id); const target=view.querySelector('#food-details')||view.querySelector('.status-state'); if(target){const offset=resultBar?resultBar.getBoundingClientRect().bottom+8:8; window.scrollBy(0,target.getBoundingClientRect().top-offset);}});
+  bar.querySelector('.result-close').onclick=()=>closeResult();
+  let startX=null; bar.addEventListener('pointerdown',e=>{startX=e.clientX;}); bar.addEventListener('pointerup',e=>{if(startX!==null&&e.clientX-startX < -40)closeResult(); startX=null;});
+  requestAnimationFrame(()=>requestAnimationFrame(()=>bar.classList.add('shown')));
+  if(result.success)resultTimer=setTimeout(()=>closeResult(false),8000);
+}
+function finishTask(task, uploadFailure=false) {
+  if(task.finishing)return; task.finishing=true; resultQueue.push({task,uploadFailure}); handoffNext();
+}
+function handoffNext() {
+  if(handingOff||!resultQueue.length)return; handingOff=true;
+  const {task,uploadFailure}=resultQueue.shift(), photos=(task.meal?.photos||[]).filter(p=>p.role==='recognize'), failed=photos.filter(p=>p.status==='failed').length, total=photos.length, good=total-failed;
+  const text=uploadFailure?'上传失败':failed?(good?`${good} 张已识别，${failed} 张失败`:`${total} 张都没识别出来，可手动添加或重试`):`已识别 ${total} 张 · ${(task.meal?.items||[]).filter(i=>!i.is_oil).length} 项 · ${kcal(task.meal?.est_kcal)} kcal`;
+  const result={id:task.id,text,success:!failed&&!uploadFailure,time:Date.now()};
+  if(resultBar)removeResultNow();
+  if(!capsule.isConnected)document.querySelector('#app').insertBefore(capsule,nav);
+  capsule.hidden=false; capsule.classList.remove('capsule-exit'); capsule.innerHTML=`<span>${uploadFailure?'上传失败':failed?`${failed} 张失败`:'✓ 已保存'}</span>`; placeCapsule();
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{capsule.classList.add('capsule-exit'); setTimeout(()=>{capsule.remove(); capsule.classList.remove('capsule-exit'); tasks.delete(task.id||'upload'); showResult(result); handingOff=false; renderCapsule(); handoffNext();},reducedMotion()?0:240);}));
+}
+function restoreResult() { try {const r=JSON.parse(localStorage.getItem('dietcal.lastResult')); if(r&&Date.now()-r.time<86400000)showResult(r,false); else localStorage.removeItem('dietcal.lastResult');} catch(_) {localStorage.removeItem('dietcal.lastResult');} }
+
 function syncClock() {
   clearInterval(clockTimer); clockTimer=null;
   if(!document.hidden && (tickers.size || [...tasks.values()].some(t=>t.pending))) clockTimer=setInterval(tick,1000);
@@ -40,8 +77,10 @@ function tick() {
   renderCapsule();
 }
 function renderCapsule() {
-  const task=[...tasks.values()].find(t=>t.upload?.running || t.pending || t.failed || t.doneUntil>Date.now());
-  capsule.hidden=!task; if(!task)return;
+  if(handingOff)return;
+  const task=[...tasks.values()].find(t=>!t.finishing && (t.upload?.running || t.pending));
+  capsule.hidden=!task; if(!task){capsule.remove();return;}
+  if(resultBar)removeResultNow(); if(!capsule.isConnected)document.querySelector('#app').insertBefore(capsule,nav);
   const others=[...tasks.values()].filter(t=>t!==task&&(t.upload?.running||t.pending||t.failed)).length;
   let label, progress='';
   if(task.upload?.running) {const u=task.upload; label=`上传中 ${u.index+1}/${u.total} · ${u.percent}%`; progress=`<span class="capsule-track"><span style="width:${u.percent}%"></span></span>`;}
@@ -70,7 +109,7 @@ function updateTask(meal, discover=false) {
   rememberPhotos(meal); const id=String(meal.id), photos=meal.photos||[], pending=photos.some(p=>p.status==='pending'), failed=photos.filter(p=>p.status==='failed').length;
   let task=tasks.get(id); if(!task && !pending && !discover)return; if(!task && !pending)return;
   if(!task){task={id};tasks.set(id,task);} const wasPending=task.pending; task.meal=meal; task.pending=pending; task.failed=failed;
-  if((wasPending||task.uploadFinished)&&!pending&&!failed&&!task.upload?.running) {task.uploadFinished=false; task.doneUntil=Date.now()+3000; setTimeout(()=>{if(task.doneUntil<=Date.now()&&!task.pending&&!task.failed&&!task.upload?.running){tasks.delete(id);renderCapsule();}},3100);}
+  if((wasPending||task.uploadFinished)&&!pending&&!task.upload?.running) {task.uploadFinished=false; finishTask(task);}
   renderCapsule(); syncClock();
 }
 async function refreshTasks() {
@@ -204,7 +243,7 @@ function renderMeal() {
   let content;
   if(pending) content='<div class="status-state"><div class="status-icon">◌</div><strong>本地识别中…<span id="recognition-elapsed"> 0 秒</span></strong><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>';
   else if(failed) content='<div class="status-state error-state"><div class="status-icon">!</div><strong>识别失败，照片已保留</strong><p class="sub">可以尝试重新识别这张照片</p><button class="secondary" data-action="retry-recognition">重试识别</button></div>';
-  else content=`${duplicate?`<div class="warning">有 ${duplicate} 项来自不同照片但名称相同，可能是重复，请自行删除多余的一条</div>`:''}${unmatched?`<div class="warning">${unmatched} 项没匹配到食物库，已按类别粗估，点名称可替换成准确食物</div>`:''}<div class="row between"><h2>食物明细</h2><div class="meal-heading-right">${m.oil_mode!=='auto'?'<button class="text-button" data-action="oil-auto">恢复自动</button>':''}<strong class="meal-nutrition-kcal">${kcal(sum.kcal)} kcal</strong></div></div>${mealNutrition()}<div id="items">${state.items.map((i,index)=>{const v=itemValues(i);return `<div class="item"><div class="item-main"><span class="${i.matched===false && !i.manual && !i.is_oil?'unmatched':'muted'}">${i.matched===false && !i.manual && !i.is_oil?'●':''}</span>${i.thumb_url?image(i.thumb_url,'item-thumb','食物照片'):''}<button class="item-name" ${i.is_oil?'disabled':`data-replace="${index}"`}>${esc(i.name_norm || i.name_raw || '选择食物')}</button><input aria-label="克数" type="number" min="0" step="10" value="${esc(i.grams)}" data-grams="${index}"><span class="small muted">g</span>${hidesMethod(i)?'<span class="method-placeholder small muted">—</span>':`<select aria-label="烹饪方法" data-method="${index}">${methods.map(method=>`<option ${i.method===method?'selected':''}>${method}</option>`).join('')}</select>`}<button class="icon-button" data-edit="${index}" aria-label="编辑营养数据">✎</button><button class="remove" data-remove="${index}" aria-label="删除食物">×</button></div><div class="item-meta">${kcal(v.kcal)} kcal · 蛋白 ${protein(v.protein)} g${itemBadges(i)}</div></div>`;}).join('')}</div><button class="text-button section" data-action="add-food">＋ 添加食物</button>`;
+  else content=`${duplicate?`<div class="warning">有 ${duplicate} 项来自不同照片但名称相同，可能是重复，请自行删除多余的一条</div>`:''}${unmatched?`<div class="warning">${unmatched} 项没匹配到食物库，已按类别粗估，点名称可替换成准确食物</div>`:''}<div class="row between"><h2 id="food-details">食物明细</h2><div class="meal-heading-right">${m.oil_mode!=='auto'?'<button class="text-button" data-action="oil-auto">恢复自动</button>':''}<strong class="meal-nutrition-kcal">${kcal(sum.kcal)} kcal</strong></div></div>${mealNutrition()}<div id="items">${state.items.map((i,index)=>{const v=itemValues(i);return `<div class="item"><div class="item-main"><span class="${i.matched===false && !i.manual && !i.is_oil?'unmatched':'muted'}">${i.matched===false && !i.manual && !i.is_oil?'●':''}</span>${i.thumb_url?image(i.thumb_url,'item-thumb','食物照片'):''}<button class="item-name" ${i.is_oil?'disabled':`data-replace="${index}"`}>${esc(i.name_norm || i.name_raw || '选择食物')}</button><input aria-label="克数" type="number" min="0" step="10" value="${esc(i.grams)}" data-grams="${index}"><span class="small muted">g</span>${hidesMethod(i)?'<span class="method-placeholder small muted">—</span>':`<select aria-label="烹饪方法" data-method="${index}">${methods.map(method=>`<option ${i.method===method?'selected':''}>${method}</option>`).join('')}</select>`}<button class="icon-button" data-edit="${index}" aria-label="编辑营养数据">✎</button><button class="remove" data-remove="${index}" aria-label="删除食物">×</button></div><div class="item-meta">${kcal(v.kcal)} kcal · 蛋白 ${protein(v.protein)} g${itemBadges(i)}</div></div>`;}).join('')}</div><button class="text-button section" data-action="add-food">＋ 添加食物</button>`;
   const low=m.est_kcal_low, high=m.est_kcal_high;
   view.innerHTML=`<div class="row between"><button class="icon-button" data-action="back-day" aria-label="返回当天">‹</button><h2>餐食详情</h2><button class="text-button danger" data-action="delete-ask">删除这一餐</button></div><div id="delete-confirm"></div>${photos.length?`<div class="photo-strip">${photos.map((p,i)=>`<div class="photo-tile"><button class="photo-open" data-photo-open="${i}">${image(p.thumb_url||p.photo_url,'photo-thumb')}<span ${p.status==='pending'?`data-pending-photo="${esc(p.id)}"`:``} class="photo-badge ${p.status==='pending'?'photo-warn':p.status==='failed'?'photo-bad':''}">${p.role==='archive'?'仅存档':p.status==='pending'?badgeText(p):p.status==='failed'?'失败':`已识别 ${Number(p.result_count)||0} 项`}</span></button><button class="photo-menu" data-photo-menu="${i}" aria-label="照片操作">⋯</button></div>`).join('')}</div>`:m.photo_url?image(m.photo_url,'meal-photo'):''}<div id="photo-upload-status"></div>${processing?`<p class="sub">识别中 ${recognized.length-processing}/${recognized.length}</p>`:''}<button class="text-button" data-action="meal-photo">＋ 添加照片</button>${content}${!pending&&!failed&&!processing?`<div class="save-bar"><div><strong>${kcal(m.est_kcal)} kcal</strong><small>${low!=null&&high!=null?`区间 ${kcal(low)}–${kcal(high)} · `:''}蛋白 ${protein(m.est_protein)} g</small></div><button class="primary" data-action="save-meal">保存</button></div>`:''}`;
   updatePhotoUploadUI();
@@ -547,10 +586,10 @@ async function submitPhotos(button, retryIndex=null) {
     } catch(error) { p.status='failed'; if(error.message==='请重新登录')break; }
     upload.xhr=null; updatePhotoUploadUI();
   }
-  upload.running=false; upload.current=null; task.upload=null; task.uploadFinished=!upload.cancelled && upload.files.every(p=>p.status==='success'); if(!task.id)tasks.delete('upload'); else refreshTasks(); updatePhotoUploadUI();
+  upload.running=false; upload.current=null; task.upload=null; task.uploadFinished=!upload.cancelled; if(task.id)refreshTasks(); updatePhotoUploadUI();
   const success=upload.files.filter(p=>p.status==='success').length, failed=upload.files.filter(p=>p.status!=='success').length;
   if(!upload.mealId) { photoSelection={mealId:null,files:upload.files,date:upload.eatenAt.slice(0,10),processing:false}; renderPhotoSelection(); }
-  showNotice(`${success} 张上传成功，${failed} 张失败`);
+  if(failed&&!upload.cancelled){task.uploadFinished=false; overlay.hidden=true; finishTask(task,true);} else if(upload.cancelled&&!task.id){tasks.delete('upload');renderCapsule();}
   if(!failed) { upload.files.forEach(p=>URL.revokeObjectURL(p.url)); if(photoSelection?.files===upload.files)photoSelection=null; photoUpload=null; updatePhotoUploadUI(); }
 }
 function photoActionSheet(index) {
@@ -764,3 +803,5 @@ if ('serviceWorker' in navigator) {
     }).catch(() => {});
   });
 }
+
+restoreResult();
