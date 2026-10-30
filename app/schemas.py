@@ -141,10 +141,10 @@ class FoodRecord(BaseModel):
 class TargetIn(BaseModel):
     """每日目标写入模型。"""
 
-    kcal: float = Field(ge=800, le=6000)
-    protein_g: float = Field(ge=40, le=300)
-    carb_g: float
-    fat_g: float
+    kcal: float = Field(gt=0, le=6000)
+    protein_g: float | None = Field(default=None, ge=40, le=300)
+    carb_g: float | None = None
+    fat_g: float | None = None
     deficit_kcal: float = Field(default=500, ge=200, le=1500)
 
 

@@ -154,3 +154,23 @@ def test_calendar_expenditure_only_days_are_excluded(tmp_path, monkeypatch):
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__]))
+
+
+def test_day_macros_and_nullable_targets(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, 'DB_PATH', tmp_path / 'dietcal.db')
+    monkeypatch.setattr(settings, 'app_secret', 'test-app-secret')
+    monkeypatch.setattr(settings, 'passcode', '2580')
+    with TestClient(app) as client:
+        client.post('/login', data={'passcode': '2580'}, follow_redirects=False)
+        result = client.put('/api/targets', json={'kcal': 2100, 'protein_g': None, 'carb_g': None, 'fat_g': None, 'deficit_kcal': 500})
+        assert result.status_code == 200
+        assert [client.get('/api/targets').json()[k] for k in ('protein_g', 'carb_g', 'fat_g')] == [0, 0, 0]
+        with db.connect() as conn:
+            food = conn.execute('SELECT id, fiber100 FROM foods WHERE fiber100 > 0 LIMIT 1').fetchone()
+            for deleted in (None, '2026-10-29'):
+                meal = conn.execute("INSERT INTO meals (eaten_at, slot, deleted_at) VALUES ('2026-10-29T12:00:00', 'lunch', ?)", (deleted,)).lastrowid
+                conn.execute("INSERT INTO items (meal_id, food_id, name_raw, name_norm, grams, kcal, protein, fat, carb) VALUES (?, ?, 'x', 'x', 150, 100, 10.24, 3.26, 20.35)", (meal, food['id']))
+        body = client.get('/api/day/2026-10-29').json()
+        assert [body[k] for k in ('protein_g', 'fat_g', 'carb_g', 'fiber_g')] == [10.2, 3.3, 20.4, pytest.approx(food['fiber100'] * 1.5, abs=0.051)]
+        assert set(body['targets']) == {'kcal', 'protein_g', 'carb_g', 'fat_g', 'deficit_kcal'}
+
