@@ -17,7 +17,7 @@ capsule.type='button'; capsule.className='task-capsule'; capsule.hidden=true; ca
 
 const tasks=new Map(), photoStarts=new Map(), tickers=new Set();
 let clockTimer=null, taskPoll=null, scanning=false, scanAgain=false, capsuleDrag=null, capsuleMoved=false;
-let handingOff=false, resultBar=null, resultTimer=null, resultRemoval=null;
+let handingOff=false, activeHandoff=null, resultBar=null, resultTimer=null, resultRemoval=null;
 const resultQueue=[];
 const reducedMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 function closeResult(forget=true) {
@@ -36,21 +36,45 @@ function showResult(result, persist=true) {
   bar.querySelector('.result-open').onclick=()=>run(async()=>{if(!result.id)return; await openMeal(result.id); const target=view.querySelector('#food-details')||view.querySelector('.status-state'); if(target){const offset=resultBar?resultBar.getBoundingClientRect().bottom+8:8; window.scrollBy(0,target.getBoundingClientRect().top-offset);}});
   bar.querySelector('.result-close').onclick=()=>closeResult();
   let startX=null; bar.addEventListener('pointerdown',e=>{startX=e.clientX;}); bar.addEventListener('pointerup',e=>{if(startX!==null&&e.clientX-startX < -40)closeResult(); startX=null;});
-  requestAnimationFrame(()=>requestAnimationFrame(()=>bar.classList.add('shown')));
+  if(document.hidden)bar.classList.add('shown'); else setTimeout(()=>bar.classList.add('shown'),16);
   if(result.success)resultTimer=setTimeout(()=>closeResult(false),8000);
 }
 function finishTask(task, uploadFailure=false) {
   if(task.finishing)return; task.finishing=true; resultQueue.push({task,uploadFailure}); handoffNext();
 }
 function handoffNext() {
-  if(handingOff||!resultQueue.length)return; handingOff=true;
-  const {task,uploadFailure}=resultQueue.shift(), photos=(task.meal?.photos||[]).filter(p=>p.role==='recognize'), failed=photos.filter(p=>p.status==='failed').length, total=photos.length, good=total-failed;
-  const text=uploadFailure?'上传失败':failed?(good?`${good} 张已识别，${failed} 张失败`:`${total} 张都没识别出来，可手动添加或重试`):`已识别 ${total} 张 · ${(task.meal?.items||[]).filter(i=>!i.is_oil).length} 项 · ${kcal(task.meal?.est_kcal)} kcal`;
-  const result={id:task.id,text,success:!failed&&!uploadFailure,time:Date.now()};
-  if(resultBar)removeResultNow();
-  if(!capsule.isConnected)document.querySelector('#app').insertBefore(capsule,nav);
-  capsule.hidden=false; capsule.classList.remove('capsule-exit'); capsule.innerHTML=`<span>${uploadFailure?'上传失败':failed?`${failed} 张失败`:'✓ 已保存'}</span>`; placeCapsule();
-  requestAnimationFrame(()=>requestAnimationFrame(()=>{capsule.classList.add('capsule-exit'); setTimeout(()=>{capsule.remove(); capsule.classList.remove('capsule-exit'); tasks.delete(task.id||'upload'); showResult(result); handingOff=false; renderCapsule(); handoffNext();},reducedMotion()?0:240);}));
+  if(handingOff||!resultQueue.length)return;
+  handingOff=true;
+  const handoff={started:Date.now(),done:false,result:null,timers:[]}; activeHandoff=handoff;
+  const finish=()=>{
+    if(handoff.done)return;
+    handoff.done=true; handoff.timers.forEach(clearTimeout);
+    try {
+      capsule.remove(); capsule.classList.remove('capsule-exit');
+      if(handoff.task)tasks.delete(handoff.task.id||'upload');
+      if(handoff.result)showResult(handoff.result);
+    } finally {
+      handingOff=false; if(activeHandoff===handoff)activeHandoff=null;
+      try {renderCapsule();} finally {handoffNext();}
+    }
+  };
+  handoff.finish=finish;
+  handoff.timers.push(setTimeout(finish,900));
+  try {
+    const {task,uploadFailure}=resultQueue.shift(); handoff.task=task;
+    const photos=(task.meal?.photos||[]).filter(p=>p.role==='recognize'), failed=photos.filter(p=>p.status==='failed').length, total=photos.length, good=total-failed;
+    const text=uploadFailure?'上传失败':failed?(good?`${good} 张已识别，${failed} 张失败`:`${total} 张都没识别出来，可手动添加或重试`):`已识别 ${total} 张 · ${(task.meal?.items||[]).filter(i=>!i.is_oil).length} 项 · ${kcal(task.meal?.est_kcal)} kcal`;
+    handoff.result={id:task.id,text,success:!failed&&!uploadFailure,time:Date.now()};
+    if(resultBar)removeResultNow();
+    if(document.hidden){finish();return;}
+    if(!capsule.isConnected)document.querySelector('#app').insertBefore(capsule,nav);
+    capsule.hidden=false; capsule.classList.remove('capsule-exit'); capsule.innerHTML=`<span>${uploadFailure?'上传失败':failed?`${failed} 张失败`:'✓ 已保存'}</span>`; placeCapsule();
+    handoff.timers.push(setTimeout(()=>{
+      if(handoff.done)return;
+      try {capsule.classList.add('capsule-exit'); handoff.timers.push(setTimeout(finish,reducedMotion()?0:240));}
+      catch(error) {finish(); throw error;}
+    },16));
+  } catch(error) {finish(); throw error;}
 }
 function restoreResult() { try {const r=JSON.parse(localStorage.getItem('dietcal.lastResult')); if(r&&Date.now()-r.time<86400000)showResult(r,false); else localStorage.removeItem('dietcal.lastResult');} catch(_) {localStorage.removeItem('dietcal.lastResult');} }
 
@@ -104,7 +128,7 @@ capsule.addEventListener('pointermove',e=>{if(!capsuleDrag)return; const dx=e.cl
 capsule.addEventListener('pointerup',e=>{if(!capsuleDrag)return; if(capsuleMoved){const r=capsule.getBoundingClientRect();placeCapsule(r.left,r.top,true);} else {const task=[...tasks.values()].find(t=>t.upload?.running||t.pending||t.failed||t.doneUntil>Date.now()); if(task?.id)run(()=>openMeal(task.id));} capsuleDrag=null; e.preventDefault();});
 capsule.addEventListener('pointercancel',()=>{capsuleDrag=null;});
 window.addEventListener('resize',()=>placeCapsule());
-document.addEventListener('visibilitychange',()=>{syncClock(); if(!document.hidden)refreshTasks();});
+document.addEventListener('visibilitychange',()=>{syncClock(); if(!document.hidden){const h=activeHandoff; if(h && (Date.now()-h.started>=900 || (!capsule.isConnected && !document.querySelector('.result-bar'))))h.finish(); refreshTasks();}});
 function updateTask(meal, discover=false) {
   rememberPhotos(meal); const id=String(meal.id), photos=meal.photos||[], pending=photos.some(p=>p.status==='pending'), failed=photos.filter(p=>p.status==='failed').length;
   let task=tasks.get(id); if(!task && !pending && !discover)return; if(!task && !pending)return;
