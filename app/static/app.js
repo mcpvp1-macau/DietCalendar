@@ -365,6 +365,11 @@ let sheetPointerFocus=null, sheetFocusFrame=0;
 const sheetSyncDelays=[0,50,100,200,300,500,800];
 function alignSheetInput(el) {
   if (!el.matches('input,textarea,select')) return null;
+  if (el.closest('.sheet-search')) {
+    const body=dialogEl.querySelector('.sheet-body'), vv=window.visualViewport;
+    if (body && el.getBoundingClientRect().bottom>(vv ? vv.height : window.innerHeight)-4) body.scrollTop=body.scrollHeight;
+    return body;
+  }
   const body=el.closest('.sheet-body');
   if (!body) return null;
   const br=body.getBoundingClientRect(), er=el.getBoundingClientRect(), pad=12;
@@ -379,6 +384,7 @@ function sheetPointerDown(event) {
 }
 function sheetFocusIn(event) {
   cancelAnimationFrame(sheetFocusFrame);
+  keepPageFrozen();
   const el=event.target, body=alignSheetInput(el);
   if (body) {
     const top=sheetPointerFocus?.el===el && sheetPointerFocus.body===body ? sheetPointerFocus.top : body.scrollTop;
