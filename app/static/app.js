@@ -192,7 +192,6 @@ function pickFile({accept='image/*', id='file-input', onPick, multiple=false}) {
 function pickImage(onPick, id) { return pickFile({accept:'image/*',id,onPick}); }
 function signed(n, plus=false) { if(n==null)return '—'; const v=Math.round(Number(n)); return `${v<0?'−':plus&&v>0?'+':''}${Math.abs(v).toLocaleString('en-US')}`; }
 function sourceLabel(source) { return source==='apple'?'Apple':'手动'; }
-function handlePhoto(file) { uploadFile(file); }
 function openCropSheet(file) { openLabelCrop(file,overlay.querySelector('#pantry-form')); }
 
 function dateKey(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
@@ -347,23 +346,7 @@ function reportGeometry(tag){
     })}).catch(()=>{});
   }catch(e){}
 }
-let lastSheetH='', lastSheetT='', lockedScrollY=null, previousSheetTheme=null;
-const sheetThemeMeta=document.querySelector('meta[name="theme-color"]');
-function setSheetTheme() {
-  if (sheetThemeMeta && previousSheetTheme===null) previousSheetTheme=sheetThemeMeta.content;
-  if (sheetThemeMeta) {
-    const bg=getComputedStyle(document.body).backgroundColor;
-    const rgb=bg.match(/\d+(?:\.\d+)?/g)?.slice(0,3).map(Number);
-    if(rgb?.length===3) {
-      const mix=rgb.map(c=>Math.round(c*.55));
-      sheetThemeMeta.content=`#${mix.map(c=>c.toString(16).padStart(2,'0')).join('')}`;
-    }
-  }
-}
-function restoreSheetTheme() {
-  if (sheetThemeMeta && previousSheetTheme!==null) sheetThemeMeta.content=previousSheetTheme;
-  previousSheetTheme=null;
-}
+let lastSheetH='', lastSheetT='', lockedScrollY=null;
 overlay.addEventListener('touchmove',event=>{
   if (lockedScrollY===null) return;
   const body=event.target.closest('.sheet-body');
@@ -452,7 +435,6 @@ function hideOverlay(cleanup) {
   closingSheet=true;
   overlay.style.opacity='0';
   overlay.style.pointerEvents='none';
-  restoreSheetTheme();
   try {
     if (cleanup) cleanup();
     if (overlay.querySelector('.sheet')) reportGeometry('sheet-close');
@@ -472,18 +454,17 @@ function hideOverlay(cleanup) {
 function sheet(html, structured=false) {
   if (closingSheet) return;
   if (lockedScrollY===null) lockedScrollY=window.scrollY;
-  setSheetTheme();
   detachSheetViewport(); cleanupPantry();
   overlay.innerHTML=`<div class="dialog-veil"></div><div class="backdrop"><div class="sheet${structured?'':' sheet-legacy'}" role="dialog" aria-modal="true"><div class="sheet-handle" aria-hidden="true"></div>${html}</div></div>`;
   overlay.style.opacity='';
   overlay.hidden=false;
   syncSheetViewport();
-  reportGeometry('sheet-open');
+  reportGeometry('sheet-shown');
   sheetOpenTimers=sheetSyncDelays.map(delay=>setTimeout(()=>{
     if (overlay.hidden) return;
     syncSheetViewport();
   },delay));
-  sheetOpenTimers.push(setTimeout(()=>reportGeometry('sheet-open+400'),400));
+  sheetOpenTimers.push(setTimeout(()=>reportGeometry('sheet-shown+400'),400));
   window.addEventListener('resize',syncSheetViewport);
   document.addEventListener('scroll',keepPageFrozen,{passive:true});
   window.addEventListener('orientationchange',syncSheetViewport);
@@ -832,7 +813,7 @@ function photoActionSheet(index) {
 function showPhotoViewer(index) {
   if (closingSheet) return;
   const photos=state.meal.photos; if(!photos[index])return;
-  detachSheetViewport(); releaseSheetScroll(); setSheetTheme(); overlay.innerHTML=`<div class="dialog-veil"></div><div class="photo-viewer" data-viewer-close><div class="photo-viewer-strip">${photos.map(p=>image(p.view_url||p.photo_url,'viewer-image')).join('')}</div><button class="photo-viewer-close" data-action="close-sheet" aria-label="关闭">×</button></div>`;
+  detachSheetViewport(); releaseSheetScroll(); overlay.innerHTML=`<div class="dialog-veil"></div><div class="photo-viewer" data-viewer-close><div class="photo-viewer-strip">${photos.map(p=>image(p.view_url||p.photo_url,'viewer-image')).join('')}</div><button class="photo-viewer-close" data-action="close-sheet" aria-label="关闭">×</button></div>`;
   overlay.style.opacity='';
   overlay.hidden=false;
   const strip=overlay.querySelector('.photo-viewer-strip'); setTimeout(()=>{strip.scrollLeft=index*strip.clientWidth;},0);
