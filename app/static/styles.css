@@ -126,3 +126,11 @@ html,body{overflow-x:clip}
 .calendar-sticky.stuck{box-shadow:0 1px 0 var(--line)}
 .day-head{position:sticky;top:0;z-index:4;background:var(--bg);padding:8px 0 6px;margin:-8px 0 0}
 .day-head.stuck{box-shadow:0 1px 0 var(--line)}
+
+.sheet{display:flex;flex-direction:column;overflow:hidden}
+.sheet-legacy{display:block;overflow:auto}
+.sheet-handle,.sheet-head,.sheet-search,.sheet-save{flex:none}
+.sheet-search{padding:0 0 8px}
+.sheet-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.sheet-body .meal-pantry-results{max-height:none;overflow:visible}
+.sheet-save{margin-top:12px}
