@@ -7,6 +7,8 @@ const dialogEl = document.createElement('dialog');
 dialogEl.className = 'sheet-dialog';
 document.body.appendChild(dialogEl);
 const overlay = dialogEl;
+const sheetMask = document.querySelector('#sheet-mask');
+sheetMask.addEventListener('click', closeSheet);
 const notice = document.querySelector('#notice');
 const slots = {breakfast:'早餐', lunch:'午餐', dinner:'晚餐', snack:'加餐'};
 // 与 app/routers/meals.py::_slot_for 保持一致
@@ -424,11 +426,12 @@ function releaseSheetScroll() {
   const top=lockedScrollY; lockedScrollY=null;
   if (top!==null) window.scrollTo(0,top);
 }
-function hideOverlay() { if (dialogEl.open && overlay.querySelector('.sheet')) reportGeometry('sheet-close'); detachSheetViewport(); if (dialogEl.open) dialogEl.close(); releaseSheetScroll(); }
+function hideOverlay() { sheetMask.classList.remove('on'); if (dialogEl.open && overlay.querySelector('.sheet')) reportGeometry('sheet-close'); detachSheetViewport(); if (dialogEl.open) dialogEl.close(); releaseSheetScroll(); }
 function sheet(html, structured=false) {
   if (lockedScrollY===null) lockedScrollY=window.scrollY;
   detachSheetViewport(); cleanupPantry();
   overlay.innerHTML=`<div class="backdrop"><div class="sheet${structured?'':' sheet-legacy'}" role="dialog" aria-modal="true"><div class="sheet-handle" aria-hidden="true"></div>${html}</div></div>`;
+  sheetMask.classList.add('on');
   if (!dialogEl.open) dialogEl.showModal();
   overlay.querySelector('.backdrop').addEventListener('touchmove',event=>{
     if (!event.target.closest('.sheet-body')) event.preventDefault();
@@ -788,6 +791,7 @@ function photoActionSheet(index) {
 function showPhotoViewer(index) {
   const photos=state.meal.photos; if(!photos[index])return;
   detachSheetViewport(); releaseSheetScroll(); overlay.innerHTML=`<div class="photo-viewer" data-viewer-close><div class="photo-viewer-strip">${photos.map(p=>image(p.view_url||p.photo_url,'viewer-image')).join('')}</div><button class="photo-viewer-close" data-action="close-sheet" aria-label="关闭">×</button></div>`;
+  sheetMask.classList.add('on');
   if (!dialogEl.open) dialogEl.showModal();
   const strip=overlay.querySelector('.photo-viewer-strip'); setTimeout(()=>{strip.scrollLeft=index*strip.clientWidth;},0);
 }
