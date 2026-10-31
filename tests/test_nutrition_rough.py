@@ -89,3 +89,39 @@ def test_v3_database_migrates_rough(tmp_path, monkeypatch):
         assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
     finally:
         conn.close()
+
+
+def test_rough_seed_match_exact_unique_and_ambiguous():
+    conn = sqlite3.connect(':memory:')
+    conn.row_factory = sqlite3.Row
+    conn.executescript(db.SCHEMA)
+    for name in ('凉拌黄瓜', '黄瓜沙拉', '芝士煎饼'):
+        conn.execute("INSERT INTO foods (name, category, kcal100, protein100, fat100, carb100, source) VALUES (?, 'test', 100, 1, 1, 1, 'test')", (name,))
+    assert rough.estimate('芝士煎饼', 100, '煎', conn)['rough_match_name'] == '芝士煎饼'
+    assert rough.estimate('凉拌黄', 100, '生', conn)['rough_match_name'] == '凉拌黄瓜'
+    assert rough.estimate('黄瓜', 100, '生', conn)['rough_match_name'] is None
+    assert rough.estimate('不存在', 100, '生', conn)['rough_match_food_id'] is None
+    assert rough.classify('咖喱蔬菜') == '浓酱汁菜'
+    assert rough.classify('凉拌菜') == '凉菜'
+    assert rough.classify('芝士煎饼') == '面食带料'
+    conn.close()
+
+
+def test_rough_match_persists_through_patch(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, 'DB_PATH', tmp_path / 'match.db')
+    monkeypatch.setattr(settings, 'app_secret', 'test-secret')
+    monkeypatch.setattr(settings, 'passcode', '2580')
+    with TestClient(app) as client:
+        client.post('/login', data={'passcode': '2580'})
+        conn = db.connect()
+        with conn:
+            meal_id = conn.execute("INSERT INTO meals (eaten_at, slot, status) VALUES ('2026-01-01T12:00:00', 'lunch', 'ready')").lastrowid
+        conn.close()
+        item = {'name_raw': '米饭', 'grams': 100, 'method': '煮', 'rough': True,
+                'kcal': 150, 'protein': 4, 'fat': 3, 'carb': 28, 'rough_category': '主食'}
+        result = client.patch(f'/api/meals/{meal_id}', json={'items': [item]})
+        assert result.status_code == 200
+        saved = client.get(f'/api/meals/{meal_id}').json()['items'][0]
+        assert saved['rough_match_name'] == '米饭'
+        assert saved['rough_match_food_id'] is not None
+        assert saved['kcal'] == 150

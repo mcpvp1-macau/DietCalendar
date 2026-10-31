@@ -26,6 +26,8 @@ class ItemIn(BaseModel):
     user_edited: int = 0
     rough: bool = False
     rough_category: str | None = None
+    rough_match_food_id: int | None = None
+    rough_match_name: str | None = None
     is_oil: bool = False
     confidence: float | None = None
     model_config = ConfigDict(extra="ignore")

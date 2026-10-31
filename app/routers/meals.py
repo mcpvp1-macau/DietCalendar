@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse
 from app import db
 from app.auth import require_user
 from app.schemas import ItemIn, ItemOut, MealOut, MealPatch, QuickMeal, PhotoRole, PhotoOut
-from app.services import nutrition, storage, vision
+from app.services import nutrition, rough, storage, vision
 
 
 router = APIRouter(tags=["餐食"])
@@ -339,8 +339,8 @@ def _recalculate(conn, meal_id):
 def _insert_item(conn, meal_id, item, photo_id):
     raw = str(item.get("name_raw") or item.get("name") or "未命名")
     conn.execute(
-        """INSERT INTO items (meal_id,food_id,name_raw,name_norm,grams,method,kcal,protein,fat,carb,is_oil,confidence,rough,rough_category,user_edited,source_photo_id)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)""",
+        """INSERT INTO items (meal_id,food_id,name_raw,name_norm,grams,method,kcal,protein,fat,carb,is_oil,confidence,rough,rough_category,rough_match_food_id,rough_match_name,user_edited,source_photo_id)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)""",
         (
             meal_id,
             item.get("food_id"),
@@ -353,6 +353,8 @@ def _insert_item(conn, meal_id, item, photo_id):
             _number(item.get("confidence")),
             int(bool(item.get("rough"))),
             item.get("category") if item.get("rough") else None,
+            item.get("rough_match_food_id") if item.get("rough") else None,
+            item.get("rough_match_name") if item.get("rough") else None,
             photo_id,
         ),
     )
@@ -914,7 +916,7 @@ async def replace_meal_item(meal_id: int, item_id: int, payload: ItemIn) -> Meal
         raw_name = f"__pantry__:{source_id}:{basis['name']}" if table == "pantry" else basis["name"]
         with conn:
             conn.execute("""UPDATE items SET food_id=?, name_raw=?, name_norm=?, kcal=?, protein=?,
-                         fat=?, carb=?, manual=?, rough=0, rough_category=NULL, confidence=1, user_edited=1
+                         fat=?, carb=?, manual=?, rough=0, rough_category=NULL, rough_match_food_id=NULL, rough_match_name=NULL, confidence=1, user_edited=1
                          WHERE id=? AND meal_id=?""",
                          (payload.food_id, raw_name, basis["name"],
                           *(grams * _number(basis[k + "100"]) / 100 for k in ("kcal", "protein", "fat", "carb")),
@@ -1027,8 +1029,11 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                     kcal, protein, fat, carb = (grams * _number(basis[k + "100"]) / 100 for k in ("kcal", "protein", "fat", "carb"))
                 else:
                     kcal, protein, fat, carb = (_number(raw.get(k)) for k in ("kcal", "protein", "fat", "carb"))
+                rough_match = rough.match_seed(conn, name_raw) if raw.get("rough") and not raw.get("manual") and basis is None else None
                 replacement.append(
                     {
+                        "rough_match_food_id": rough_match["id"] if rough_match else None,
+                        "rough_match_name": rough_match["name"] if rough_match else None,
                         "food_id": food_id,
                         "name_raw": f"__pantry__:{pantry_id}:{name_raw}"
                         if pantry_id
@@ -1055,8 +1060,8 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                 conn.executemany(
                     """INSERT INTO items
                     (meal_id, food_id, name_raw, name_norm, grams, method, kcal, protein,
-                     fat, carb, confidence, is_oil, manual, rough, rough_category, source_photo_id, user_edited)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                     fat, carb, confidence, is_oil, manual, rough, rough_category, rough_match_food_id, rough_match_name, source_photo_id, user_edited)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     [
                         (
                             meal_id,
@@ -1077,6 +1082,8 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                                     "manual",
                                     "rough",
                                     "rough_category",
+                                    "rough_match_food_id",
+                                    "rough_match_name",
                                     "source_photo_id",
                                     "user_edited",
                                 )

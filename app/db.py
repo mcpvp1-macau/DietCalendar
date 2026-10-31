@@ -22,7 +22,7 @@ def _db_path() -> Path:
 
 
 DB_PATH = _db_path()
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS foods (
@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS items (
  food_id INTEGER REFERENCES foods(id), name_raw TEXT NOT NULL, name_norm TEXT NOT NULL,
  grams REAL NOT NULL, method TEXT DEFAULT '', kcal REAL NOT NULL, protein REAL NOT NULL,
  fat REAL NOT NULL, carb REAL NOT NULL, is_oil INTEGER DEFAULT 0,
- confidence REAL DEFAULT 0, user_edited INTEGER DEFAULT 0, manual INTEGER DEFAULT 0, rough INTEGER DEFAULT 0, rough_category TEXT
+ confidence REAL DEFAULT 0, user_edited INTEGER DEFAULT 0, manual INTEGER DEFAULT 0, rough INTEGER DEFAULT 0, rough_category TEXT, rough_match_food_id INTEGER, rough_match_name TEXT
 );
 CREATE TABLE IF NOT EXISTS aliases (
  id INTEGER PRIMARY KEY, raw_name TEXT UNIQUE NOT NULL,
@@ -204,6 +204,10 @@ def init_db() -> None:
                 conn.execute("ALTER TABLE items ADD COLUMN fiber REAL DEFAULT 0")
             if "rough_category" not in item_columns:
                 conn.execute("ALTER TABLE items ADD COLUMN rough_category TEXT")
+            if "rough_match_food_id" not in item_columns:
+                conn.execute("ALTER TABLE items ADD COLUMN rough_match_food_id INTEGER")
+            if "rough_match_name" not in item_columns:
+                conn.execute("ALTER TABLE items ADD COLUMN rough_match_name TEXT")
             if conn.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
                 conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             added, updated, deleted, retired = load_seed_foods(conn)

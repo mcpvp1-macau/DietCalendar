@@ -149,7 +149,7 @@ def compute_items(conn, vlm_items: list[dict]) -> dict:
         confidence = float(source.get("confidence", 0))
         row, match_confidence, _, state = match_food(conn, raw)
         matched = row is not None
-        estimated = rough.estimate(raw, grams, method) if not matched else None
+        estimated = rough.estimate(raw, grams, method, conn) if not matched else None
         items.append({"food_id": row["id"] if matched else None, "name_raw": raw,
                       "name_norm": row["name"] if matched else normalize_name(raw),
                       "grams": grams, "method": method,
@@ -159,7 +159,7 @@ def compute_items(conn, vlm_items: list[dict]) -> dict:
                       "carb": round(grams * row["carb100"] / 100, 1) if matched else estimated["carb"],
                       "is_oil": False, "confidence": confidence * match_confidence if matched else 0.3,
                       "matched": matched, "rough": not matched, "state": state,
-                      **({"category": estimated["category"]} if estimated else {})})
+                      **({key: estimated[key] for key in ("category", "rough_match_food_id", "rough_match_name")} if estimated else {})})
     kcal_food = sum(item["kcal"] for item in items)
     uncertain = any(item["confidence"] < 0.5 or not item["matched"] for item in items)
     items = derive_oil(conn, items, "auto")

@@ -155,3 +155,5 @@ html,body{overflow-x:clip}
 .edited-badge{background:var(--surface-2);color:var(--muted);border-radius:6px;padding:1px 6px;font-size:11px}
 .oil-badge-manual{background:var(--accent-soft);color:var(--warn)}
 .rough-badge{background:var(--accent-soft);color:var(--fg)}
+
+.rough-badge{max-width:100%;overflow-wrap:anywhere;box-sizing:border-box}
