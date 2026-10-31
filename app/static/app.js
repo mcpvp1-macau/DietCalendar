@@ -1,6 +1,16 @@
 const BUILD='__BUILD__';
 'use strict';
 
+const themeOptions = ['light', 'dark', 'system'];
+let theme = 'system';
+try { const saved = localStorage.getItem('dietcal.theme'); if (themeOptions.includes(saved)) theme = saved; } catch (_) {}
+function applyTheme() {
+  if (theme === 'system') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+}
+applyTheme();
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (theme === 'system') applyTheme(); });
+
 const view = document.querySelector('#view');
 const nav = document.querySelector('#nav');
 const overlay = document.createElement('div');
@@ -537,7 +547,7 @@ async function stats() {
 }
 async function settings() {
   setPage('settings'); loading(); const [targets,health,imports]=await Promise.all([api('/api/targets'),api('/healthz'),api('/api/imports?limit=10')]); if(state.page!=='settings')return; state.targets=targets;
-  view.innerHTML=`<h1>设置</h1><section class="card section"><h2>每日目标</h2><form id="targets-form" class="form-grid section">${[['kcal','热量 kcal'],['protein_g','蛋白 g'],['carb_g','碳水 g'],['fat_g','脂肪 g']].map(([n,l])=>`<label class="field">${l}<input name="${n}" type="number" min="0" step="any" value="${esc(n!=='kcal' && Number(targets[n])<=0 ? '' : targets[n] ?? '')}" ${n==='kcal'?'required':'placeholder="留空 = 不设目标"'}></label>`).join('')}<label class="field wide">赤字目标 kcal<input name="deficit_kcal" type="number" min="200" max="1500" step="1" value="${esc(targets.deficit_kcal ?? 500)}" required></label><p class="small muted wide">有消耗数据时，今天还能吃 = 消耗 − 赤字目标 − 已摄入</p><button class="primary wide" type="submit">保存目标</button></form></section><section class="card section"><h2>Apple 健康</h2><p class="sub">文件只在本机解析，解析后立即删除。</p><button class="primary health-import" data-action="health-import" ${state.importing?'disabled':''}>${state.importing?'解析中…（大文件约 1 分钟）':'导入健康数据'}</button><h3>最近导入</h3><div class="import-list">${(imports.items||[]).slice(0,5).map(i=>`<div class="import-row"><strong>${esc(i.filename)}</strong><small>${esc(i.imported_at)} · 导入 ${Number(i.days_imported)||0} 天 / 跳过 ${Number(i.days_skipped)||0} 天</small></div>`).join('') || '<p class="sub">还没有导入过</p>'}</div></section><section class="card section"><button class="setting-link list-row pantry-setting" data-action="pantry">储藏库 <span class="muted">管理 ›</span></button></section><section class="card section"><a class="setting-link list-row" href="/api/export.csv" download>导出 CSV <span class="muted">↓</span></a></section><section class="card section stack"><h2>本地服务</h2><div class="row between"><span>识别模型</span><span class="muted">${esc(health.model || '未知')}</span></div><div class="row between"><span>容器状态</span><span class="muted">${health.ok?'正常':'异常'}</span></div></section><p class="sub section">版本 v2.2 · build ${BUILD} · 照片只存本机</p>`;
+  view.innerHTML=`<h1>设置</h1><section class="card section"><h2>外观</h2><div class="segmented" role="group" aria-label="主题">${[['light','亮色'],['dark','暗色'],['system','跟随系统']].map(([value,label])=>`<button type="button" data-theme-set="${value}" class="${theme===value?'active':''}" aria-pressed="${theme===value}">${label}</button>`).join('')}</div></section><section class="card section"><h2>每日目标</h2><form id="targets-form" class="form-grid section">${[['kcal','热量 kcal'],['protein_g','蛋白 g'],['carb_g','碳水 g'],['fat_g','脂肪 g']].map(([n,l])=>`<label class="field">${l}<input name="${n}" type="number" min="0" step="any" value="${esc(n!=='kcal' && Number(targets[n])<=0 ? '' : targets[n] ?? '')}" ${n==='kcal'?'required':'placeholder="留空 = 不设目标"'}></label>`).join('')}<label class="field wide">赤字目标 kcal<input name="deficit_kcal" type="number" min="200" max="1500" step="1" value="${esc(targets.deficit_kcal ?? 500)}" required></label><p class="small muted wide">有消耗数据时，今天还能吃 = 消耗 − 赤字目标 − 已摄入</p><button class="primary wide" type="submit">保存目标</button></form></section><section class="card section"><h2>Apple 健康</h2><p class="sub">文件只在本机解析，解析后立即删除。</p><button class="primary health-import" data-action="health-import" ${state.importing?'disabled':''}>${state.importing?'解析中…（大文件约 1 分钟）':'导入健康数据'}</button><h3>最近导入</h3><div class="import-list">${(imports.items||[]).slice(0,5).map(i=>`<div class="import-row"><strong>${esc(i.filename)}</strong><small>${esc(i.imported_at)} · 导入 ${Number(i.days_imported)||0} 天 / 跳过 ${Number(i.days_skipped)||0} 天</small></div>`).join('') || '<p class="sub">还没有导入过</p>'}</div></section><section class="card section"><button class="setting-link list-row pantry-setting" data-action="pantry">储藏库 <span class="muted">管理 ›</span></button></section><section class="card section"><a class="setting-link list-row" href="/api/export.csv" download>导出 CSV <span class="muted">↓</span></a></section><section class="card section stack"><h2>本地服务</h2><div class="row between"><span>识别模型</span><span class="muted">${esc(health.model || '未知')}</span></div><div class="row between"><span>容器状态</span><span class="muted">${health.ok?'正常':'异常'}</span></div></section><p class="sub section">版本 v2.2 · build ${BUILD} · 照片只存本机</p>`;
   setupImportControls(imports.items || []);
 }
 
@@ -822,6 +832,12 @@ function shiftMonth(delta) { view.dataset.direction=delta>0?'next':'prev'; const
 function backToDay() { if(state.meal?.eaten_at) { const d=new Date(state.meal.eaten_at); if(!Number.isNaN(d.getTime()))state.date=dateKey(d); } state.month=state.date.slice(0,7); run(dayPage); }
 document.addEventListener('click', event=>{
   const button=event.target.closest('button'); if(!button)return;
+  if(button.dataset.themeSet && themeOptions.includes(button.dataset.themeSet)) {
+    theme=button.dataset.themeSet; applyTheme();
+    try { localStorage.setItem('dietcal.theme',theme); } catch (_) {}
+    view.querySelectorAll('[data-theme-set]').forEach(item=>{ const active=item.dataset.themeSet===theme; item.classList.toggle('active',active); item.setAttribute('aria-pressed',String(active)); });
+    return;
+  }
   if(button.dataset.uploadRetry!==undefined) { run(()=>submitPhotos(null,Number(button.dataset.uploadRetry))); return; }
   if(button.dataset.previewRole!==undefined) { const p=photoSelection.files[Number(button.dataset.previewRole)]; p.role=p.role==='archive'?'recognize':'archive'; renderPhotoSelection(); return; }
   if(button.dataset.previewRemove!==undefined) { const [p]=photoSelection.files.splice(Number(button.dataset.previewRemove),1); URL.revokeObjectURL(p.url); renderPhotoSelection(); return; }
