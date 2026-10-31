@@ -142,3 +142,8 @@ html,body{overflow-x:clip}
 .sheet-body .meal-pantry-results,.sheet-body #food-results{max-height:none;overflow:visible}
 .sheet-save{margin:12px 20px calc(20px + env(safe-area-inset-bottom))}
 .sheet:not(.sheet-legacy)>[data-action="create-food"]{flex:none;margin:0 20px calc(20px + env(safe-area-inset-bottom))}
+
+.replace-icon{width:16px;height:16px;display:block;flex:none}
+.icon-button.replace-item{min-width:44px;min-height:44px;display:grid;place-items:center;padding:0;color:var(--muted)}
+.icon-button.replace-item:active{color:var(--accent)}
+.icon-button.replace-item[disabled]{opacity:.35}
