@@ -336,7 +336,7 @@ function syncSheetViewport() {
   if (!backdrop) return;
   backdrop.style.top=top+'px'; backdrop.style.height=vh+'px';
 }
-let sheetFocusTimer, overlayOverflow;
+let sheetFocusTimer, sheetFocusLateTimer, sheetOpenTimers=[], overlayOverflow;
 function lockOverlayScroll() {
   if (overlayOverflow !== undefined) return;
   overlayOverflow=[document.documentElement,document.body].map(el=>({value:el.style.getPropertyValue('overflow'),priority:el.style.getPropertyPriority('overflow')}));
@@ -353,14 +353,17 @@ function unlockOverlayScroll() {
   overlayOverflow=undefined;
 }
 function sheetFocusIn() {
-  syncSheetViewport(); clearTimeout(sheetFocusTimer);
+  syncSheetViewport(); clearTimeout(sheetFocusTimer); clearTimeout(sheetFocusLateTimer);
   sheetFocusTimer=setTimeout(syncSheetViewport,120);
+  sheetFocusLateTimer=setTimeout(syncSheetViewport,300);
 }
 function detachSheetViewport() {
   const vv=window.visualViewport, backdrop=overlay.querySelector('.backdrop');
   window.removeEventListener('resize',syncSheetViewport);
+  window.removeEventListener('orientationchange',syncSheetViewport);
+  sheetOpenTimers.forEach(clearTimeout); sheetOpenTimers=[];
   if (vv) { vv.removeEventListener('resize',syncSheetViewport); vv.removeEventListener('scroll',syncSheetViewport); }
-  overlay.removeEventListener('focusin',sheetFocusIn); clearTimeout(sheetFocusTimer);
+  overlay.removeEventListener('focusin',sheetFocusIn); clearTimeout(sheetFocusTimer); clearTimeout(sheetFocusLateTimer);
   if (backdrop) { backdrop.style.top=''; backdrop.style.height=''; }
 }
 function hideOverlay() { detachSheetViewport(); overlay.hidden=true; unlockOverlayScroll(); }
@@ -371,7 +374,9 @@ function sheet(html, structured=false) {
     if (!event.target.closest('.sheet-body')) event.preventDefault();
   },{passive:false});
   syncSheetViewport();
+  sheetOpenTimers=[0,80,300].map(delay=>setTimeout(syncSheetViewport,delay));
   window.addEventListener('resize',syncSheetViewport);
+  window.addEventListener('orientationchange',syncSheetViewport);
   if (window.visualViewport) { window.visualViewport.addEventListener('resize',syncSheetViewport); window.visualViewport.addEventListener('scroll',syncSheetViewport); }
   overlay.addEventListener('focusin',sheetFocusIn);
 }
@@ -439,7 +444,7 @@ async function stats() {
 }
 async function settings() {
   setPage('settings'); loading(); const [targets,health,imports]=await Promise.all([api('/api/targets'),api('/healthz'),api('/api/imports?limit=10')]); if(state.page!=='settings')return; state.targets=targets;
-  view.innerHTML=`<h1>设置</h1><section class="card section"><h2>每日目标</h2><form id="targets-form" class="form-grid section">${[['kcal','热量 kcal'],['protein_g','蛋白 g'],['carb_g','碳水 g'],['fat_g','脂肪 g']].map(([n,l])=>`<label class="field">${l}<input name="${n}" type="number" min="0" step="any" value="${esc(n!=='kcal' && Number(targets[n])<=0 ? '' : targets[n] ?? '')}" ${n==='kcal'?'required':'placeholder="留空 = 不设目标"'}></label>`).join('')}<label class="field wide">赤字目标 kcal<input name="deficit_kcal" type="number" min="200" max="1500" step="1" value="${esc(targets.deficit_kcal ?? 500)}" required></label><p class="small muted wide">有消耗数据时，今天还能吃 = 消耗 − 赤字目标 − 已摄入</p><button class="primary wide" type="submit">保存目标</button></form></section><section class="card section"><h2>Apple 健康</h2><p class="sub">文件只在本机解析，解析后立即删除。</p><button class="primary health-import" data-action="health-import" ${state.importing?'disabled':''}>${state.importing?'解析中…（大文件约 1 分钟）':'导入健康数据'}</button><h3>最近导入</h3><div class="import-list">${(imports.items||[]).slice(0,5).map(i=>`<div class="import-row"><strong>${esc(i.filename)}</strong><small>${esc(i.imported_at)} · 导入 ${Number(i.days_imported)||0} 天 / 跳过 ${Number(i.days_skipped)||0} 天</small></div>`).join('') || '<p class="sub">还没有导入过</p>'}</div></section><section class="card section"><button class="setting-link list-row pantry-setting" data-action="pantry">储藏库 <span class="muted">管理 ›</span></button></section><section class="card section"><a class="setting-link list-row" href="/api/export.csv" download>导出 CSV <span class="muted">↓</span></a></section><section class="card section stack"><h2>本地服务</h2><div class="row between"><span>识别模型</span><span class="muted">${esc(health.model || '未知')}</span></div><div class="row between"><span>容器状态</span><span class="muted">${health.ok?'正常':'异常'}</span></div></section><p class="sub section">版本 v2.2 · 照片只存本机</p>`;
+  view.innerHTML=`<h1>设置</h1><section class="card section"><h2>每日目标</h2><form id="targets-form" class="form-grid section">${[['kcal','热量 kcal'],['protein_g','蛋白 g'],['carb_g','碳水 g'],['fat_g','脂肪 g']].map(([n,l])=>`<label class="field">${l}<input name="${n}" type="number" min="0" step="any" value="${esc(n!=='kcal' && Number(targets[n])<=0 ? '' : targets[n] ?? '')}" ${n==='kcal'?'required':'placeholder="留空 = 不设目标"'}></label>`).join('')}<label class="field wide">赤字目标 kcal<input name="deficit_kcal" type="number" min="200" max="1500" step="1" value="${esc(targets.deficit_kcal ?? 500)}" required></label><p class="small muted wide">有消耗数据时，今天还能吃 = 消耗 − 赤字目标 − 已摄入</p><button class="primary wide" type="submit">保存目标</button></form></section><section class="card section"><h2>Apple 健康</h2><p class="sub">文件只在本机解析，解析后立即删除。</p><button class="primary health-import" data-action="health-import" ${state.importing?'disabled':''}>${state.importing?'解析中…（大文件约 1 分钟）':'导入健康数据'}</button><h3>最近导入</h3><div class="import-list">${(imports.items||[]).slice(0,5).map(i=>`<div class="import-row"><strong>${esc(i.filename)}</strong><small>${esc(i.imported_at)} · 导入 ${Number(i.days_imported)||0} 天 / 跳过 ${Number(i.days_skipped)||0} 天</small></div>`).join('') || '<p class="sub">还没有导入过</p>'}</div></section><section class="card section"><button class="setting-link list-row pantry-setting" data-action="pantry">储藏库 <span class="muted">管理 ›</span></button></section><section class="card section"><a class="setting-link list-row" href="/api/export.csv" download>导出 CSV <span class="muted">↓</span></a></section><section class="card section stack"><h2>本地服务</h2><div class="row between"><span>识别模型</span><span class="muted">${esc(health.model || '未知')}</span></div><div class="row between"><span>容器状态</span><span class="muted">${health.ok?'正常':'异常'}</span></div></section><p class="sub section">版本 v2.2 · build ${esc(health.build || "未知")} · 照片只存本机</p><p class="small muted">前端 build ${esc(health.build || "未知")}</p>`;
   setupImportControls(imports.items || []);
 }
 
@@ -502,7 +507,7 @@ async function selectCustomFood(food, form) {
 }
 function pantryForm(item=null, custom=false) {
   if(custom) {
-    sheet(`<div class="sheet-head"><h2>自定义食物</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><div class="sheet-body"><div id="custom-food-results" class="muted small"></div><div id="label-preview"></div><button class="secondary section" data-action="custom-photo">＋ 加一张照片（可选）</button><form id="pantry-form" data-custom="true" data-mode="serving" class="form-grid section"><label class="field wide">名称<input name="name" required></label><label class="field wide">分类<input name="category"></label><div id="custom-food-source" class="wide muted small"></div><button type="button" class="text-button wide" data-action="custom-mode">按每 100 g 填</button>${[['kcal100','这一份多少 kcal'],['protein100','这一份蛋白 g'],['fat100','这一份脂肪 g'],['carb100','这一份碳水 g'],['fiber100','这一份膳食纤维 g'],['default_g','份量克数']].map(([n,l])=>`<label class="field"><span data-label="${n}">${l}</span><input name="${n}" type="number" min="${n==='default_g'?'1':n==='kcal100'?'0.000001':'0'}" ${n==='default_g'?'max="2000"':''} step="any" value="${n==='default_g'?100:''}" ${n==='kcal100'||n==='default_g'?'required':''}></label>`).join('')}<div id="custom-food-preview" class="wide muted small" aria-live="polite"></div><label class="field wide">份量描述<input name="serving_label" placeholder="如 1 瓶 500 ml"></label></form></div><div class="sheet-search"><input class="search" id="custom-food-search" placeholder="从种子库搜索，可直接带出营养（可跳过）" autocomplete="off"></div><button class="primary sheet-save" type="submit" form="pantry-form">保存并加入</button>`, true);
+    sheet(`<div class="sheet-head"><h2>自定义食物</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><div class="sheet-body"><div id="custom-food-results" class="muted small"></div><div id="label-preview"></div><button class="secondary section" data-action="custom-photo">＋ 加一张照片（可选）</button><form id="pantry-form" data-custom="true" data-mode="serving" class="form-grid section"><label class="field wide">名称<input name="name" required></label><label class="field wide">分类<input name="category"></label><div id="custom-food-source" class="wide muted small"></div><button type="button" class="text-button wide" data-action="custom-mode">按每 100 g 填</button>${[['kcal100','这一份多少 kcal'],['protein100','这一份蛋白 g'],['fat100','这一份脂肪 g'],['carb100','这一份碳水 g'],['fiber100','这一份膳食纤维 g'],['default_g','份量克数']].map(([n,l])=>`<label class="field"><span data-label="${n}">${l}</span><input name="${n}" type="number" min="${n==='default_g'?'1':n==='kcal100'?'0.000001':'0'}" ${n==='default_g'?'max="2000"':''} step="any" value="${n==='default_g'?100:''}" ${n==='kcal100'||n==='default_g'?'required':''}></label>`).join('')}<div id="custom-food-preview" class="wide muted small" aria-live="polite"></div><label class="field wide">份量描述<input name="serving_label" placeholder="如 1 瓶 500 ml"></label></form></div><button class="primary sheet-save" type="submit" form="pantry-form">保存并加入</button><div class="sheet-search"><input class="search" id="custom-food-search" placeholder="从种子库搜索，可直接带出营养（可跳过）" autocomplete="off"></div>`, true);
     return;
   }
   sheet(`<div class="sheet-head"><h2>${item?'编辑食物':'新增食物'}</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><div id="label-preview">${item?.photo_key?`<div class="label-preview">${image('/api/media/'+String(item.photo_key).replace(/^\/+/,''),'label-preview-img','已有标签照片')}<span class="small muted">已有照片</span></div>`:''}</div><button class="secondary section" data-action="label-photo" aria-label="拍营养成分表">拍营养成分表</button><div id="label-message"></div><form id="pantry-form" data-id="${item?esc(item.id):''}" class="form-grid section"><label class="field wide">名称<input name="name" value="${esc(item?.name||'')}" required></label><label class="field wide">分类<input name="category" value="${esc(item?.category||'')}"></label>${[['kcal100','热量 kcal / 100g'],['protein100','蛋白 g / 100g'],['fat100','脂肪 g / 100g'],['carb100','碳水 g / 100g'],['fiber100','膳食纤维 g / 100g'],['default_g','每份克数']].map(([n,l])=>`<label class="field">${l}<input name="${n}" type="number" min="${n==='default_g'?'0.001':'0'}" step="any" value="${esc(item?.[n]??(n==='default_g'?100:n==='kcal100'?'':0))}" ${n==='kcal100'||n==='default_g'?'required':''}></label>`).join('')}<label class="field wide">份量描述<input name="serving_label" placeholder="如 1 瓶 500 ml" value="${esc(item?.serving_label||'')}"></label><button class="primary wide" type="submit">保存</button></form>`);

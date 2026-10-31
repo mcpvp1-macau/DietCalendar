@@ -66,9 +66,14 @@ def create_app() -> FastAPI:
                 return RedirectResponse("/login", status_code=302)
         return await call_next(request)
 
+    static_dir = Path(__file__).parent / "static"
+
     @application.get("/healthz")
     async def healthz() -> dict[str, object]:
-        return {"ok": True, "db": True, "model": settings.vision_model}
+        digest = hashlib.sha256()
+        for name in ("app.js", "styles.css", "sw.js"):
+            digest.update((static_dir / name).read_bytes())
+        return {"ok": True, "db": True, "model": settings.vision_model, "build": digest.hexdigest()[:8]}
 
     @application.get("/login", response_class=HTMLResponse)
     async def login_form() -> str:
@@ -113,7 +118,6 @@ def create_app() -> FastAPI:
     application.include_router(pantry_router)
     application.include_router(export_router)
 
-    static_dir = Path(__file__).parent / "static"
     @application.api_route("/static/sw.js", methods=["GET", "HEAD"])
     @application.api_route("/sw.js", methods=["GET", "HEAD"])
     async def service_worker() -> Response:
