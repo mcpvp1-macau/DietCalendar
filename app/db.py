@@ -22,6 +22,7 @@ def _db_path() -> Path:
 
 
 DB_PATH = _db_path()
+SCHEMA_VERSION = 14
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS foods (
@@ -199,6 +200,10 @@ def init_db() -> None:
                     conn.execute(f"ALTER TABLE meal_photos ADD COLUMN {name} TEXT DEFAULT NULL")
             if conn.execute("PRAGMA user_version").fetchone()[0] < 13:
                 conn.execute("PRAGMA user_version=13")
+            if "fiber" not in item_columns:
+                conn.execute("ALTER TABLE items ADD COLUMN fiber REAL DEFAULT 0")
+            if conn.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+                conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             added, updated, deleted, retired = load_seed_foods(conn)
         logging.getLogger("uvicorn.error").info("种子库同步：新增 %d / 更新 %d / 删除 %d / 退役 %d", added, updated, deleted, retired)
     finally:

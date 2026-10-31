@@ -65,7 +65,7 @@ def test_migration_and_repeat(tmp_path, monkeypatch):
     db.init_db()
     db.init_db()
     conn = db.connect()
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 13
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
     assert [
         tuple(r)
         for r in conn.execute("SELECT role,status,result_count FROM meal_photos ORDER BY meal_id")

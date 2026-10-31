@@ -1,6 +1,7 @@
 """饮食日历应用入口、登录与路由装配。"""
 
 from contextlib import asynccontextmanager
+import asyncio
 import hashlib
 import json
 import logging
@@ -25,6 +26,7 @@ from app.auth import (
 from app.config import settings
 from app.routers.calendar import router as calendar_router
 from app.routers.export import router as export_router
+from app.routers.backup import router as backup_router
 from app.routers.expenditure import router as expenditure_router
 from app.routers.foods import router as foods_router
 from app.routers.meals import router as meals_router
@@ -57,6 +59,38 @@ def _is_public(path: str) -> bool:
 def create_app() -> FastAPI:
     """创建并装配 FastAPI 应用。"""
     application = FastAPI(title="饮食日历", lifespan=lifespan)
+
+    # Restore and snapshot must not overlap other HTTP operations that modify data.
+    condition = asyncio.Condition()
+    readers = 0
+    writer = False
+    waiting_writers = 0
+
+    @application.middleware("http")
+    async def backup_gate(request: Request, call_next):
+        nonlocal readers, writer, waiting_writers
+        exclusive = request.method == "POST" and request.url.path in {"/api/backup", "/api/backup/import"}
+        async with condition:
+            if exclusive:
+                waiting_writers += 1
+                try:
+                    await condition.wait_for(lambda: not writer and readers == 0)
+                    writer = True
+                finally:
+                    waiting_writers -= 1
+                    condition.notify_all()
+            else:
+                await condition.wait_for(lambda: not writer and waiting_writers == 0)
+                readers += 1
+        try:
+            return await call_next(request)
+        finally:
+            async with condition:
+                if exclusive:
+                    writer = False
+                else:
+                    readers -= 1
+                condition.notify_all()
 
     @application.middleware("http")
     async def auth_middleware(request: Request, call_next):
@@ -134,6 +168,7 @@ def create_app() -> FastAPI:
     application.include_router(foods_router)
     application.include_router(pantry_router)
     application.include_router(export_router)
+    application.include_router(backup_router)
 
     @application.api_route("/static/sw.js", methods=["GET", "HEAD"])
     @application.api_route("/sw.js", methods=["GET", "HEAD"])

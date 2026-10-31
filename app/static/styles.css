@@ -150,3 +150,4 @@ html,body{overflow-x:clip}
 
 .sheet-body.compact-body{flex:0 1 auto;overscroll-behavior:contain;padding-bottom:0}
 
+.backup-list{margin-top:10px}.backup-row{display:flex;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:8px 0}.backup-row>div:first-child{flex:1;min-width:150px}.backup-row small{display:block;color:var(--muted);margin-top:4px}.backup-row a{text-decoration:none;display:flex;align-items:center}.backup-confirm{flex-basis:100%}
