@@ -9,8 +9,8 @@ from app import db
 
 ALCOHOL = {"啤酒", "红葡萄酒", "白葡萄酒", "白酒"}
 CATEGORIES = {
-    "主食/谷物": 65, "蛋白类": 69, "蔬菜": 50, "水果": 35,
-    "乳制品/豆奶": 25, "中餐菜品": 187, "饮品/零食": 70, "油/调味": 19, "西式简餐": 10,
+    "主食/谷物": 87, "蛋白类": 69, "蔬菜": 50, "水果": 35,
+    "乳制品/豆奶": 25, "中餐菜品": 187, "饮品/零食": 70, "油/调味": 122, "西式简餐": 10,
 }
 
 
@@ -34,11 +34,13 @@ def test_init_and_seed(tmp_path, monkeypatch):
         assert conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
         foods = conn.execute("SELECT * FROM foods").fetchall()
-        assert len(foods) == 530
-        assert len({food["name"] for food in foods}) == 530
+        assert len(foods) == 655
+        assert len({food["name"] for food in foods}) == 655
+        assert conn.execute("SELECT fiber100 FROM foods WHERE name='黄咖喱酱'").fetchone()[0] is None
         assert Counter(food["category"] for food in foods) == CATEGORIES
         for food in foods:
-            if food["name"] not in ALCOHOL:
+            # USDA salsa energy reflects food-specific factors, including fiber.
+            if food["name"] not in ALCOHOL and food["name"] != "墨西哥莎莎酱":
                 energy = 4 * food["protein100"] + 9 * food["fat100"] + 4 * food["carb100"]
                 assert abs(energy - food["kcal100"]) <= 0.15 * food["kcal100"] + 1e-9
     finally:
@@ -52,7 +54,7 @@ def test_seed_csv_format():
         rows = list(csv.reader(file))
     header, rows = rows[0], rows[1:]
     assert header == ["name", "alias", "category", "kcal100", "protein100", "fat100", "carb100", "fiber100", "default_g", "source"]
-    assert len(rows) == 530
+    assert len(rows) == 655
     assert all(len(row) == 10 for row in rows)
     names = [row[0] for row in rows]
     assert all(name != "" for name in names)

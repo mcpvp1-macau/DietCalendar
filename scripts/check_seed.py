@@ -20,13 +20,14 @@ def main():
     duplicates = {name: count for name, count in names.items() if count > 1}
     # alias is explicitly allowed to be empty.
     empty = [(i, field) for i, row in enumerate(rows, 2)
-             for field in FIELDS if field != "alias" and not (row.get(field) or "").strip()]
+             for field in FIELDS if field not in ("alias", "fiber100") and not (row.get(field) or "").strip()]
     bad_rows = [i for i, row in enumerate(rows, 2) if None in row or any(row.get(k) is None for k in FIELDS)]
     deviations, invalid = [], []
     for i, row in enumerate(rows, 2):
         try:
-            kcal, protein, fat, carb, fiber, portion = (float(row[k]) for k in
-                ("kcal100", "protein100", "fat100", "carb100", "fiber100", "default_g"))
+            kcal, protein, fat, carb, portion = (float(row[k]) for k in
+                ("kcal100", "protein100", "fat100", "carb100", "default_g"))
+            fiber = float(row["fiber100"]) if row["fiber100"].strip() else 0
             import math
             if not all(math.isfinite(x) and x >= 0 for x in (kcal, protein, fat, carb, fiber)) or not math.isfinite(portion) or portion <= 0:
                 raise ValueError
@@ -38,11 +39,11 @@ def main():
     print(f"总条数: {len(rows)}")
     print("分类条数: " + "、".join(f"{key} {value}" for key, value in sorted(counts.items())))
     print(f"重复名: {len(duplicates)} {duplicates}")
-    print(f"空单元格（允许空 alias）: {len(empty)} {empty}")
+    print(f"空单元格（允许空 alias 和 fiber100）: {len(empty)} {empty}")
     print(f"4/9/4 偏差超限项: {len(deviations)} {deviations}")
     print(f"alias 为 0: {zero_alias}")
     print(f"格式或数值无效: {len(bad_rows) + len(invalid)}")
-    return int(header != list(FIELDS) or len(rows) != 530 or bool(duplicates or empty or deviations or zero_alias or bad_rows or invalid))
+    return int(header != list(FIELDS) or len(rows) != 655 or bool(duplicates or empty or deviations or zero_alias or bad_rows or invalid))
 
 
 if __name__ == "__main__":

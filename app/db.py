@@ -110,6 +110,9 @@ def load_seed_foods(conn: sqlite3.Connection) -> tuple[int, int, int, int]:
     path = Path(__file__).parent / "seed" / "foods.csv"
     with path.open(encoding="utf-8", newline="") as file:
         rows = list(csv.DictReader(file))
+    for row in rows:
+        if not row["fiber100"].strip():
+            row["fiber100"] = None
     before = conn.execute("SELECT COUNT(*) FROM foods").fetchone()[0]
     conn.executemany(
         """INSERT INTO foods
