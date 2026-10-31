@@ -336,7 +336,18 @@ function syncSheetViewport() {
   if (!backdrop) return;
   backdrop.style.top=top+'px'; backdrop.style.height=vh+'px';
 }
-let sheetFocusTimer;
+let sheetFocusTimer, overlayBodyOverflow;
+function lockOverlayScroll() {
+  if (overlayBodyOverflow !== undefined) return;
+  overlayBodyOverflow={value:document.body.style.getPropertyValue('overflow'), priority:document.body.style.getPropertyPriority('overflow')};
+  document.body.style.setProperty('overflow','hidden');
+}
+function unlockOverlayScroll() {
+  if (overlayBodyOverflow === undefined) return;
+  if (overlayBodyOverflow.value) document.body.style.setProperty('overflow',overlayBodyOverflow.value,overlayBodyOverflow.priority);
+  else document.body.style.removeProperty('overflow');
+  overlayBodyOverflow=undefined;
+}
 function sheetFocusIn() {
   syncSheetViewport(); clearTimeout(sheetFocusTimer);
   sheetFocusTimer=setTimeout(syncSheetViewport,120);
@@ -348,9 +359,9 @@ function detachSheetViewport() {
   overlay.removeEventListener('focusin',sheetFocusIn); clearTimeout(sheetFocusTimer);
   if (backdrop) { backdrop.style.top=''; backdrop.style.height=''; }
 }
-function hideOverlay() { detachSheetViewport(); overlay.hidden=true; }
+function hideOverlay() { detachSheetViewport(); overlay.hidden=true; unlockOverlayScroll(); }
 function sheet(html, structured=false) {
-  detachSheetViewport(); cleanupPantry(); overlay.hidden=false;
+  detachSheetViewport(); cleanupPantry(); lockOverlayScroll(); overlay.hidden=false;
   overlay.innerHTML=`<div class="backdrop"><div class="sheet${structured?'':' sheet-legacy'}" role="dialog" aria-modal="true"><div class="sheet-handle" aria-hidden="true"></div>${html}</div></div>`;
   syncSheetViewport();
   window.addEventListener('resize',syncSheetViewport);
@@ -378,7 +389,7 @@ function lineChart(dates, lines, unit) {
   return `<svg class="chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${unit==='kg'?'体重趋势':'消耗与摄入趋势'}"><text x="0" y="${top+5}">${unit==='kg'?max.toFixed(1):kcal(max)}</text><text x="0" y="${height-bottom}">${unit==='kg'?min.toFixed(1):kcal(min)}</text>${paths}${labels}</svg>`;
 }
 function closeSheet() { clearPhotoSelection(); cleanupPantry(); hideOverlay(); overlay.innerHTML=''; state.searchSeq++; }
-function editItem(index) { const i=state.items[index], v=itemValues(i); sheet(`<div class="sheet-head"><h2>编辑食物</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><form id="item-form" data-index="${index}" class="form-grid section"><label class="field wide">名称<input name="name" value="${esc(i.name_raw || i.name_norm || '')}" required></label>${[['grams','克数',i.grams],['kcal','热量 kcal',v.kcal],['protein','蛋白 g',v.protein],['fat','脂肪 g',v.fat],['carb','碳水 g',v.carb]].map(([n,l,value])=>`<label class="field">${l}<input name="${n}" type="number" min="0" step="any" value="${esc(value)}" required></label>`).join('')}<p class="small muted wide">手改后不再按食物库换算</p><button class="primary wide" type="submit">保存</button></form>`); }
+function editItem(index) { const i=state.items[index], v=itemValues(i); sheet(`<div class="sheet-head"><h2>编辑食物</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><div class="sheet-body compact-body"><form id="item-form" data-index="${index}" class="form-grid section"><label class="field wide">名称<input name="name" value="${esc(i.name_raw || i.name_norm || '')}" required></label>${[['grams','克数',i.grams],['kcal','热量 kcal',v.kcal],['protein','蛋白 g',v.protein],['fat','脂肪 g',v.fat],['carb','碳水 g',v.carb]].map(([n,l,value])=>`<label class="field">${l}<input name="${n}" type="number" min="0" step="any" value="${esc(value)}" required></label>`).join('')}<p class="small muted wide">手改后不再按食物库换算</p></form></div><button class="primary sheet-save" type="submit" form="item-form">保存</button>`, true); }
 function foodSheet(replace=null) { state.replace=replace; sheet(`<div class="sheet-head"><h2>${replace===null?'添加食物':'替换食物'}</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><div class="sheet-search"><input class="search" id="food-search" placeholder="搜索食物" autocomplete="off"></div><div class="sheet-body"><div id="food-results" class="muted small">输入名称搜索食物库</div></div><button class="text-button" data-action="create-food">没找到？自建食物</button>`, true); overlay.querySelector('#food-search').focus(); }
 async function foodSourceSheet() {
   const data=await api('/api/pantry?limit=100'); if(state.page!=='meal')return;
@@ -695,7 +706,7 @@ function photoActionSheet(index) {
 }
 function showPhotoViewer(index) {
   const photos=state.meal.photos; if(!photos[index])return;
-  detachSheetViewport(); overlay.hidden=false; overlay.innerHTML=`<div class="photo-viewer" data-viewer-close><div class="photo-viewer-strip">${photos.map(p=>image(p.view_url||p.photo_url,'viewer-image')).join('')}</div><button class="photo-viewer-close" data-action="close-sheet" aria-label="关闭">×</button></div>`;
+  detachSheetViewport(); lockOverlayScroll(); overlay.hidden=false; overlay.innerHTML=`<div class="photo-viewer" data-viewer-close><div class="photo-viewer-strip">${photos.map(p=>image(p.view_url||p.photo_url,'viewer-image')).join('')}</div><button class="photo-viewer-close" data-action="close-sheet" aria-label="关闭">×</button></div>`;
   const strip=overlay.querySelector('.photo-viewer-strip'); setTimeout(()=>{strip.scrollLeft=index*strip.clientWidth;},0);
 }
 function shiftMonth(delta) { view.dataset.direction=delta>0?'next':'prev'; const [y,m]=state.month.split('-').map(Number); state.month=monthKey(new Date(y,m-1+delta,1)); run(calendar); }

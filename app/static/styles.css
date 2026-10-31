@@ -133,7 +133,7 @@ html,body{overflow-x:clip}
 
 .backdrop{overscroll-behavior:none}
 .sheet{display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:contain;touch-action:manipulation;max-height:min(100%, calc(100dvh - 24px));padding:20px 0 0}
-.sheet-legacy{display:block;overflow:auto;max-height:100%;padding:20px 20px calc(20px + env(safe-area-inset-bottom))}
+.sheet-legacy{display:block;overflow:auto;overscroll-behavior:auto;max-height:100%;padding:20px 20px calc(20px + env(safe-area-inset-bottom))}
 .sheet-handle,.sheet-head,.sheet-search,.sheet-save{flex:none}
 .sheet:not(.sheet-legacy)>.sheet-head{padding:0 20px}
 .sheet-search{padding:0 20px 8px}
@@ -147,3 +147,5 @@ html,body{overflow-x:clip}
 .icon-button.replace-item{min-width:44px;min-height:44px;display:grid;place-items:center;padding:0;color:var(--muted)}
 .icon-button.replace-item:active{color:var(--accent)}
 .icon-button.replace-item[disabled]{opacity:.35}
+
+.sheet-body.compact-body{flex:0 1 auto;overscroll-behavior:auto;padding-bottom:0}
