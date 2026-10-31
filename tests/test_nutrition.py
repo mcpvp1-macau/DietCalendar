@@ -109,7 +109,7 @@ def test_all_normalized_collisions_are_deterministic():
         for row in conn.execute('SELECT * FROM foods ORDER BY id'):
             groups.setdefault(normalize_name(row['name']), []).append(row)
         collisions = [rows for rows in groups.values() if len(rows) > 1]
-        assert len(collisions) == 44
+        assert len(collisions) == 68
         for rows in collisions:
             for row in rows:
                 result = match_food(conn, row['name'])

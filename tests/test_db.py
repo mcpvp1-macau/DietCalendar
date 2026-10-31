@@ -9,8 +9,8 @@ from app import db
 
 ALCOHOL = {"啤酒", "红葡萄酒", "白葡萄酒", "白酒"}
 CATEGORIES = {
-    "主食/谷物": 128, "蛋白类": 69, "蔬菜": 130, "水果": 35,
-    "乳制品/豆奶": 29, "中餐菜品": 238, "饮品/零食": 88, "油/调味": 126, "西式简餐": 62,
+    "主食/谷物": 203, "蛋白类": 69, "蔬菜": 130, "水果": 65,
+    "乳制品/豆奶": 35, "中餐菜品": 238, "饮品/零食": 88, "油/调味": 126, "西式简餐": 76,
 }
 
 
@@ -34,8 +34,8 @@ def test_init_and_seed(tmp_path, monkeypatch):
         assert conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
         foods = conn.execute("SELECT * FROM foods").fetchall()
-        assert len(foods) == 905
-        assert len({food["name"] for food in foods}) == 905
+        assert len(foods) == 1030
+        assert len({food["name"] for food in foods}) == 1030
         assert conn.execute("SELECT fiber100 FROM foods WHERE name='黄咖喱酱'").fetchone()[0] is None
         assert Counter(food["category"] for food in foods) == CATEGORIES
         for food in foods:
@@ -53,7 +53,7 @@ def test_seed_csv_format():
         rows = list(csv.reader(file))
     header, rows = rows[0], rows[1:]
     assert header == ["name", "alias", "category", "kcal100", "protein100", "fat100", "carb100", "fiber100", "default_g", "source"]
-    assert len(rows) == 905
+    assert len(rows) == 1030
     assert all(len(row) == 10 for row in rows)
     names = [row[0] for row in rows]
     assert all(name != "" for name in names)

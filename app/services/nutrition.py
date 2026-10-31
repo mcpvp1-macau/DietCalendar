@@ -70,6 +70,9 @@ def match_food(conn, raw: str) -> tuple[Optional[sqlite3.Row], float, str, str]:
             if wanted_state == "unknown":
                 # 识别对象通常是端上桌的菜，默认优先熟食。
                 state_rank = {"cooked": 0, "unknown": 1, "raw": 2}[state]
+                # 已有完整名称优先，避免新增的“米饭（熟）”覆盖“米饭”。
+                if unicodedata.normalize("NFKC", raw).strip().lower() == unicodedata.normalize("NFKC", label).strip().lower():
+                    state_rank = -1
             else:
                 state_rank = 0 if state == wanted_state else (1 if state == "unknown" else 2)
             return marker_rank, state_rank, row["id"]
