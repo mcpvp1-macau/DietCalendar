@@ -540,7 +540,7 @@ function mealPantrySheet() {
 async function searchMealPantry(q,seq) {
   const data=await api(`/api/pantry?q=${encodeURIComponent(q)}&limit=100`), results=overlay.querySelector('#meal-pantry-results');
   if(seq!==state.pantrySeq||overlay.hidden||!results)return;
-  results.items=data.items||[]; results.innerHTML=results.items.map((f,i)=>`<button class="food-result meal-pantry-row" data-meal-pantry-index="${i}">${f.photo_key?image('/api/media/'+encodeURIComponent(f.photo_key),'item-thumb','食物照片'):''}<span class="meal-pantry-info"><strong>${esc(f.name)}</strong><small>${esc(f.kcal100)} kcal/100g · 蛋白 ${esc(f.protein100)} g</small></span><span class="meal-pantry-plus">＋</span></button>`).join('')||'<span class="muted small">没有找到食物</span>';
+  results.items=data.items||[]; results.innerHTML=pantryRows(results.items,true)||'<span class="muted small">没有找到食物</span>';
 }
 function chooseMealPantry(f) {
   const grams=Number(f.default_g)||100, item={hasPer100:true,per100:Object.fromEntries(['kcal','protein','fat','carb'].map(k=>[k,Number(f[k+'100'])||0])),pantry_id:f.id,name_raw:f.name,name_norm:f.name,grams,method:'其他',manual:true,confidence:1,thumb_url:f.photo_key?'/api/media/'+encodeURIComponent(f.photo_key):''};
@@ -592,7 +592,7 @@ function setupImportControls(items) {
 
 
 function pantryRows(items, selector=false) {
-  return items.map((item,index)=>`<div class="pantry-row list-row">${item.photo_key?image('/api/media/'+String(item.photo_key).replace(/^\/+/,''),'pantry-thumb','食物照片'):''}<button class="pantry-main" data-pantry-${selector?'choose':'edit'}="${index}"><strong>${esc(item.name)}</strong><small>每 100g ${kcal(item.kcal100)} kcal · 蛋白 ${protein(item.protein100)} g</small></button>${item.serving_label?`<span class="pantry-serving">${esc(item.serving_label)}</span>`:''}${selector?'':`<button class="remove" data-pantry-delete="${index}" aria-label="删除 ${esc(item.name)}">×</button>`}</div><div id="pantry-confirm-${index}"></div>`).join('');
+  return items.map((item,index)=>`<div class="pantry-row list-row">${item.photo_key?image('/api/media/'+String(item.photo_key).replace(/^\/+/,''),'pantry-thumb','食物照片'):''}<button class="pantry-main" data-pantry-${selector?'choose':'edit'}="${index}"><strong>${esc(item.name)}</strong><small>每 100g ${kcal(item.kcal100)} kcal · 蛋白 ${protein(item.protein100)} · 脂肪 ${protein(item.fat100)} · 碳水 ${protein(item.carb100)} g</small></button>${item.serving_label?`<span class="pantry-serving">${esc(item.serving_label)}</span>`:''}${selector?'':`<button class="remove" data-pantry-delete="${index}" aria-label="删除 ${esc(item.name)}">×</button>`}</div><div id="pantry-confirm-${index}"></div>`).join('');
 }
 async function pantryPage() {
   setPage('pantry'); view.innerHTML=`<div class="stick-sentinel" aria-hidden="true"></div><div class="pantry-sticky"><div class="row between"><button class="icon-button" data-nav="settings" aria-label="返回设置">‹</button><h1>储藏库</h1><button class="icon-button" data-action="pantry-new" aria-label="新增">＋</button></div><input class="search" id="pantry-search" placeholder="搜索储藏库" autocomplete="off"></div><div id="pantry-list" class="muted">加载中…</div>`;
@@ -883,7 +883,7 @@ document.addEventListener('click', event=>{
   if(button.dataset.backupCancel!==undefined) { view.querySelector(`#backup-confirm-${button.dataset.backupCancel}`).innerHTML=''; return; }
   if(button.dataset.backupDelete!==undefined) { const item=state.backups[Number(button.dataset.backupDelete)]; run(async()=>{button.disabled=true; await api(`/api/backup/${encodeURIComponent(item.id)}`,{method:'DELETE'}); await settings(); showNotice('备份已删除');}); return; }
   if(button.dataset.pantryEdit!==undefined) { pantryForm(state.pantryItems[Number(button.dataset.pantryEdit)]); return; }
-  if(button.dataset.pantryChoose!==undefined) { const item=state.pantryItems[Number(button.dataset.pantryChoose)]; state.pantrySelected.push({...item,grams:Number(item.default_g)||100}); renderPantrySelected(); return; }
+  if(button.dataset.pantryChoose!==undefined) { const mealResults=button.closest('#meal-pantry-results'), items=mealResults?.items||state.pantryItems, item=items[Number(button.dataset.pantryChoose)]; if(!item)return; if(mealResults){if(state.replace!==null)run(()=>replaceChoose(item,'pantry'));else chooseMealPantry(item);} else {state.pantrySelected.push({...item,grams:Number(item.default_g)||100}); renderPantrySelected();} return; }
   if(button.dataset.pantryUnselect!==undefined) { state.pantrySelected.splice(Number(button.dataset.pantryUnselect),1); renderPantrySelected(); return; }
   if(button.dataset.pantryDelete!==undefined) { const index=Number(button.dataset.pantryDelete); view.querySelector(`#pantry-confirm-${index}`).innerHTML=`<div class="confirm-strip"><span>确定删除 ${esc(state.pantryItems[index].name)}？</span><div class="row"><button data-pantry-cancel="${index}">取消</button><button class="danger" data-pantry-confirm="${index}">确定删除</button></div></div>`; return; }
   if(button.dataset.pantryCancel!==undefined) { view.querySelector(`#pantry-confirm-${button.dataset.pantryCancel}`).innerHTML=''; return; }
