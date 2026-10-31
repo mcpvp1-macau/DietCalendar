@@ -246,8 +246,8 @@ function updateStickyHeads() {
     for(const sel of ['.day-head','.meal-head','.pantry-sticky']) {
       const el=view.querySelector(sel);
       if(!el)continue;
-      const naturalTop=el.getBoundingClientRect().top+window.scrollY;
-      el.classList.toggle('stuck',window.scrollY>naturalTop);
+      const naturalTop=el.offsetTop;
+      el.classList.toggle('stuck',window.scrollY>naturalTop-1);
     }
   },60);
 }
