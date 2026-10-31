@@ -361,8 +361,32 @@ function syncSheetViewport() {
   if (t!==lastSheetT) { dialogEl.style.transform=t; lastSheetT=t; }
 }
 let sheetFocusTimers=[], sheetOpenTimers=[];
+let sheetPointerFocus=null, sheetFocusFrame=0;
 const sheetSyncDelays=[0,50,100,200,300,500,800];
-function sheetFocusIn() {
+function alignSheetInput(el) {
+  if (!el.matches('input,textarea,select')) return null;
+  const body=el.closest('.sheet-body');
+  if (!body) return null;
+  const br=body.getBoundingClientRect(), er=el.getBoundingClientRect(), pad=12;
+  if (er.top<br.top+pad) body.scrollTop-=br.top+pad-er.top;
+  else if (er.bottom>br.bottom-pad) body.scrollTop+=er.bottom-(br.bottom-pad);
+  return body;
+}
+function sheetPointerDown(event) {
+  cancelAnimationFrame(sheetFocusFrame);
+  const el=event.target, body=alignSheetInput(el);
+  sheetPointerFocus=body ? {el,body,top:body.scrollTop} : null;
+}
+function sheetFocusIn(event) {
+  cancelAnimationFrame(sheetFocusFrame);
+  const el=event.target, body=alignSheetInput(el);
+  if (body) {
+    const top=sheetPointerFocus?.el===el && sheetPointerFocus.body===body ? sheetPointerFocus.top : body.scrollTop;
+    sheetFocusFrame=requestAnimationFrame(()=>{
+      if (document.activeElement===el && body.isConnected) body.scrollTop=top;
+    });
+  }
+  sheetPointerFocus=null;
   sheetFocusTimers.forEach(clearTimeout); sheetFocusTimers=[];
   const [h,t]=sheetViewportValues();
   if (document.activeElement?.closest('.sheet') && h===dialogEl.style.height && t===dialogEl.style.transform) return;
@@ -378,6 +402,7 @@ function detachSheetViewport() {
   window.removeEventListener('orientationchange',syncSheetViewport);
   sheetOpenTimers.forEach(clearTimeout); sheetOpenTimers=[];
   if (vv) { vv.removeEventListener('resize',syncSheetViewportOnce); vv.removeEventListener('scroll',syncSheetViewportOnce); }
+  overlay.removeEventListener('pointerdown',sheetPointerDown); cancelAnimationFrame(sheetFocusFrame); sheetPointerFocus=null;
   overlay.removeEventListener('focusin',sheetFocusIn); sheetFocusTimers.forEach(clearTimeout); sheetFocusTimers=[];
   dialogEl.style.height='';
   dialogEl.style.transform='';
@@ -402,6 +427,7 @@ function sheet(html, structured=false) {
   window.addEventListener('scroll',syncSheetViewport);
   window.addEventListener('orientationchange',syncSheetViewport);
   if (window.visualViewport) { window.visualViewport.addEventListener('resize',syncSheetViewportOnce); window.visualViewport.addEventListener('scroll',syncSheetViewportOnce); }
+  overlay.addEventListener('pointerdown',sheetPointerDown,{passive:true});
   overlay.addEventListener('focusin',sheetFocusIn);
 }
 function mealTimeSheet() { sheet(`<div class="sheet-head"><h2>修改用餐时间</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><form id="meal-time-form" class="form-grid section"><label class="field wide">时间<input name="time" type="time" value="${esc(localTime(state.meal.eaten_at))}" required></label><button class="primary wide" type="submit">保存</button></form>`); }
