@@ -360,7 +360,7 @@ function syncSheetViewport() {
   const backdrop=overlay.querySelector(':scope > .backdrop');
   if (!backdrop) return;
   if (h!==lastSheetH) { backdrop.style.height=h; lastSheetH=h; }
-  if (t!==lastSheetT) { backdrop.style.top=t; lastSheetT=t; }
+  if (t!==lastSheetT) { backdrop.style.top=`calc(env(safe-area-inset-top) + ${t})`; lastSheetT=t; }
 }
 let sheetFocusTimers=[], sheetOpenTimers=[];
 let sheetPointerFocus=null, sheetFocusFrame=0;
@@ -429,22 +429,30 @@ let closingSheet=false;
 function hideOverlay(cleanup) {
   if (overlay.hidden || closingSheet) return;
   closingSheet=true;
+  overlay.style.opacity='0';
+  overlay.style.pointerEvents='none';
   try {
     if (cleanup) cleanup();
     if (overlay.querySelector('.sheet')) reportGeometry('sheet-close');
     detachSheetViewport(true);
     document.activeElement?.blur();
     overlay.style.transform=''; overlay.style.height='';
-    overlay.hidden=true;
-    overlay.innerHTML='';
     releaseSheetScroll();
-  } finally { closingSheet=false; }
+  } finally {
+    setTimeout(()=>{
+      overlay.hidden=true;
+      overlay.style.opacity=''; overlay.style.pointerEvents='';
+      overlay.innerHTML='';
+      closingSheet=false;
+    },100);
+  }
 }
 function sheet(html, structured=false) {
   if (closingSheet) return;
   if (lockedScrollY===null) lockedScrollY=window.scrollY;
   detachSheetViewport(); cleanupPantry();
   overlay.innerHTML=`<div class="dialog-veil"></div><div class="backdrop"><div class="sheet${structured?'':' sheet-legacy'}" role="dialog" aria-modal="true"><div class="sheet-handle" aria-hidden="true"></div>${html}</div></div>`;
+  overlay.style.opacity='';
   overlay.hidden=false;
   overlay.querySelector('.backdrop').addEventListener('touchmove',event=>{
     if (!event.target.closest('.sheet-body')) event.preventDefault();
@@ -805,6 +813,7 @@ function showPhotoViewer(index) {
   if (closingSheet) return;
   const photos=state.meal.photos; if(!photos[index])return;
   detachSheetViewport(); releaseSheetScroll(); overlay.innerHTML=`<div class="dialog-veil"></div><div class="photo-viewer" data-viewer-close><div class="photo-viewer-strip">${photos.map(p=>image(p.view_url||p.photo_url,'viewer-image')).join('')}</div><button class="photo-viewer-close" data-action="close-sheet" aria-label="关闭">×</button></div>`;
+  overlay.style.opacity='';
   overlay.hidden=false;
   const strip=overlay.querySelector('.photo-viewer-strip'); setTimeout(()=>{strip.scrollLeft=index*strip.clientWidth;},0);
 }
