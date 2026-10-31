@@ -592,7 +592,11 @@ function setupImportControls(items) {
 
 
 function pantryRows(items, selector=false) {
-  return items.map((item,index)=>`<div class="pantry-row list-row">${item.photo_key?image('/api/media/'+String(item.photo_key).replace(/^\/+/,''),'pantry-thumb','食物照片'):''}<button class="pantry-main" data-pantry-${selector?'choose':'edit'}="${index}"><strong>${esc(item.name)}</strong><small>每 100g ${kcal(item.kcal100)} kcal · 蛋白 ${protein(item.protein100)} · 脂肪 ${protein(item.fat100)} · 碳水 ${protein(item.carb100)} g</small></button>${item.serving_label?`<span class="pantry-serving">${esc(item.serving_label)}</span>`:''}${selector?'':`<button class="remove" data-pantry-delete="${index}" aria-label="删除 ${esc(item.name)}">×</button>`}</div><div id="pantry-confirm-${index}"></div>`).join('');
+  return items.map((item,index)=>`<div class="pantry-row list-row">${item.photo_key?(selector?image('/api/media/'+String(item.photo_key).replace(/^\/+/,''),'pantry-thumb','食物照片'):`<button class="pantry-photo-button" data-pantry-photo="${index}" aria-label="查看 ${esc(item.name)} 的照片">${image('/api/media/'+String(item.photo_key).replace(/^\/+/,''),'pantry-thumb','食物照片').replace('<img ',`<img data-pantry-photo="${index}" `)}</button>`):selector?'':`<button class="pantry-photo-add" data-action="pantry-photo-add" data-index="${index}" aria-label="加照片">＋</button>`}<button class="pantry-main" data-pantry-${selector?'choose':'edit'}="${index}"><strong>${esc(item.name)}</strong><small>每 100g ${kcal(item.kcal100)} kcal · 蛋白 ${protein(item.protein100)} · 脂肪 ${protein(item.fat100)} · 碳水 ${protein(item.carb100)} g</small></button>${item.serving_label?`<span class="pantry-serving">${esc(item.serving_label)}</span>`:''}${selector?'':`<button class="remove" data-pantry-delete="${index}" aria-label="删除 ${esc(item.name)}">×</button>`}</div><div id="pantry-confirm-${index}"></div>`).join('');
+}
+function pickPantryPhoto(item) {
+  if(!item)return;
+  pickImage(file=>run(async()=>{const body=new FormData(); body.append('photo',file); await api(`/api/pantry/${encodeURIComponent(item.id)}/photo`,{method:'POST',body}); if(!overlay.hidden)hideOverlay(); if(state.page==='pantry')await searchPantry(view.querySelector('#pantry-search')?.value.trim()||'',++state.pantrySeq,false); showNotice('照片已保存');}),'pantry-photo-input');
 }
 async function pantryPage() {
   setPage('pantry'); view.innerHTML=`<div class="stick-sentinel" aria-hidden="true"></div><div class="pantry-sticky"><div class="row between"><button class="icon-button" data-nav="settings" aria-label="返回设置">‹</button><h1>储藏库</h1><button class="icon-button" data-action="pantry-new" aria-label="新增">＋</button></div><input class="search" id="pantry-search" placeholder="搜索储藏库" autocomplete="off"></div><div id="pantry-list" class="muted">加载中…</div>`;
@@ -844,10 +848,10 @@ function photoActionSheet(index) {
   const p=state.meal.photos[index]; if(!p)return;
   sheet(`<div class="sheet-head"><h2>照片操作</h2><button class="icon-button" data-action="close-sheet">×</button></div><button class="action-row" data-photo-role="${index}">${p.role==='recognize'?'识别 → 仅存档':'仅存档 → 识别'}</button>${(p.status==='failed'||(p.status==='pending'&&p.processing_at&&seconds(p)>=180))?`<button class="action-row" data-photo-retry="${index}">重试识别</button>`:''}<button class="action-row danger" data-photo-delete-ask="${index}">删除这张照片</button><div id="photo-confirm"></div>`);
 }
-function showPhotoViewer(index) {
+function showPhotoViewer(index, pantryItem=null) {
   if (closingSheet) return;
-  const photos=state.meal.photos; if(!photos[index])return;
-  detachSheetViewport(); releaseSheetScroll(); overlay.innerHTML=`<div class="dialog-veil"></div><div class="photo-viewer" data-viewer-close><div class="photo-viewer-strip">${photos.map(p=>image(p.view_url||p.photo_url,'viewer-image')).join('')}</div><button class="photo-viewer-close" data-action="close-sheet" aria-label="关闭">×</button></div>`;
+  const photos=pantryItem?[{photo_url:'/api/media/'+String(pantryItem.photo_key).replace(/^\/+/, '')}]:state.meal.photos; if(!photos[index])return;
+  detachSheetViewport(); releaseSheetScroll(); overlay.innerHTML=`<div class="dialog-veil"></div><div class="photo-viewer" data-viewer-close><div class="photo-viewer-strip">${photos.map(p=>image(p.view_url||p.photo_url,'viewer-image')).join('')}</div><button class="photo-viewer-close" data-action="close-sheet" aria-label="关闭">×</button>${pantryItem?`<button class="photo-viewer-replace" data-action="pantry-photo-replace" data-index="${state.pantryItems.indexOf(pantryItem)}">更换照片</button>`:''}</div>`;
   overlay.style.opacity='';
   overlay.hidden=false;
   const strip=overlay.querySelector('.photo-viewer-strip'); setTimeout(()=>{strip.scrollLeft=index*strip.clientWidth;},0);
@@ -866,6 +870,7 @@ document.addEventListener('click', event=>{
   if(button.dataset.previewRole!==undefined) { const p=photoSelection.files[Number(button.dataset.previewRole)]; p.role=p.role==='archive'?'recognize':'archive'; renderPhotoSelection(); return; }
   if(button.dataset.previewRemove!==undefined) { const [p]=photoSelection.files.splice(Number(button.dataset.previewRemove),1); URL.revokeObjectURL(p.url); renderPhotoSelection(); return; }
   if(button.dataset.photoOpen!==undefined) { showPhotoViewer(Number(button.dataset.photoOpen)); return; }
+  if(button.dataset.pantryPhoto!==undefined) { const item=state.pantryItems[Number(button.dataset.pantryPhoto)]; if(item?.photo_key)showPhotoViewer(0,item); return; }
   if(button.dataset.photoMenu!==undefined) { photoActionSheet(Number(button.dataset.photoMenu)); return; }
   if(button.dataset.photoDeleteAsk!==undefined) { overlay.querySelector('#photo-confirm').innerHTML=`<div class="confirm-strip"><span>只删除照片，已记录的食物保留</span><div class="row"><button data-action="close-sheet">取消</button><button class="danger" data-photo-delete="${button.dataset.photoDeleteAsk}">确定删除</button></div></div>`; return; }
   if(button.dataset.photoRole!==undefined || button.dataset.photoRetry!==undefined || button.dataset.photoDelete!==undefined) { const index=Number(button.dataset.photoRole ?? button.dataset.photoRetry ?? button.dataset.photoDelete), p=state.meal.photos[index], id=state.meal.id, base=`/api/meals/${encodeURIComponent(id)}/photos/${encodeURIComponent(p.id)}`; run(async()=>{button.disabled=true; try { await api(base+(button.dataset.photoRetry!==undefined?'/retry':''),button.dataset.photoRole!==undefined?json('PATCH',{role:p.role==='archive'?'recognize':'archive'}):{method:button.dataset.photoDelete!==undefined?'DELETE':'POST'}); hideOverlay(); state.lastMealSig=null; await loadMeal(id); showNotice(button.dataset.photoRole!==undefined?'照片角色已切换':button.dataset.photoRetry!==undefined?'已重试识别':'照片已删除'); } finally {if(button.isConnected)button.disabled=false;} }); return; }
@@ -890,6 +895,7 @@ document.addEventListener('click', event=>{
   if(button.dataset.pantryConfirm!==undefined) { const item=state.pantryItems[Number(button.dataset.pantryConfirm)]; run(async()=>{await api(`/api/pantry/${encodeURIComponent(item.id)}`,{method:'DELETE'}); await searchPantry(view.querySelector('#pantry-search').value.trim(),++state.pantrySeq,false); showNotice('已删除');}); return; }
   if(button.dataset.expMode) { expenditureSheet(button.dataset.expMode); return; }
   const action=button.dataset.action;
+  if(action==='pantry-photo-add'||action==='pantry-photo-replace') { pickPantryPhoto(state.pantryItems[Number(button.dataset.index)]); return; }
   if(action==='replace-item') { state.replace=Number(button.dataset.index); run(replaceSourceSheet); return; }
   if(action==='expenditure-edit') { expenditureSheet(); return; }
   if(action==='weight-edit') { weightSheet(); return; }
@@ -936,7 +942,7 @@ document.addEventListener('click', event=>{
   else if(action==='save-meal') run(async()=>{ clearTimeout(methodTimer); await api(`/api/meals/${encodeURIComponent(state.meal.id)}`,json('PATCH',{items:mealItemsPayload()})); backToDay(); showNotice('已保存'); });
 });
 document.addEventListener('keydown',event=>{ if(event.key==='Escape' && !overlay.hidden) { event.preventDefault(); closeSheet(); } });
-overlay.addEventListener('click',event=>{ if(event.target.hasAttribute('data-viewer-close') || event.target.classList.contains('photo-viewer-strip')) {hideOverlay(); return;} if(event.target.classList.contains('dialog-veil')) { closeSheet(); } });
+overlay.addEventListener('click',event=>{ if(event.target.hasAttribute('data-viewer-close') || event.target.classList.contains('photo-viewer-strip') || event.target.classList.contains('viewer-image')) {hideOverlay(); return;} if(event.target.classList.contains('dialog-veil')) { closeSheet(); } });
 document.addEventListener('input',event=>{
   const el=event.target;
   if(el.closest('#expenditure-form')?.dataset.mode==='split') {const f=el.closest('form');f.querySelector('#exp-total').textContent=`合计 ${kcal(Number(f.elements.basal_kcal.value||0)+Number(f.elements.active_kcal.value||0))} kcal`;}
