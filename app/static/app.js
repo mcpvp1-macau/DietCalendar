@@ -864,7 +864,7 @@ if ('serviceWorker' in navigator) {
     if (refreshing) window.location.reload();
   });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/static/sw.js').then(registration => {
+    navigator.serviceWorker.register('/sw.js').then(registration => {
       if (registration.waiting) showServiceWorkerUpdate(registration);
       registration.addEventListener('updatefound', () => {
         const worker = registration.installing;

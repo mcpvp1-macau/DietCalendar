@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE = 'dietcal-v2.1';
+const CACHE = 'dietcal-__CACHE_VERSION__';
 const PRECACHE = [
   '/',
   '/static/app.js',
@@ -44,15 +44,23 @@ self.addEventListener('fetch', event => {
 
   if (url.pathname.startsWith('/static/')) {
     event.respondWith((async () => {
-      const cached = await caches.match(request);
-      const update = fetch(request).then(response => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE).then(cache => cache.put(request, copy));
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      try {
+        const fresh = await fetch(request, {signal: controller.signal, cache: 'no-cache'});
+        if (fresh.ok) {
+          await caches.open(CACHE)
+            .then(cache => cache.put(request, fresh.clone()))
+            .catch(() => {});
         }
-        return response;
-      });
-      return cached || update;
+        return fresh;
+      } catch (error) {
+        const cached = await caches.match(request);
+        if (cached) return cached;
+        throw error;
+      } finally {
+        clearTimeout(timeout);
+      }
     })());
   }
 });

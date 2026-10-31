@@ -1,6 +1,7 @@
 """饮食日历应用入口、登录与路由装配。"""
 
 from contextlib import asynccontextmanager
+import hashlib
 from pathlib import Path
 import time
 
@@ -29,7 +30,7 @@ from app.routers.pantry import router as pantry_router
 from app.routers.stats import router as stats_router
 
 
-PUBLIC_PATHS = {"/healthz", "/login", "/logout", "/favicon.ico"}
+PUBLIC_PATHS = {"/healthz", "/login", "/logout", "/favicon.ico", "/sw.js"}
 
 
 @asynccontextmanager
@@ -113,6 +114,15 @@ def create_app() -> FastAPI:
     application.include_router(export_router)
 
     static_dir = Path(__file__).parent / "static"
+    @application.api_route("/sw.js", methods=["GET", "HEAD"])
+    async def service_worker() -> Response:
+        digest = hashlib.sha256()
+        for name in ("styles.css", "app.js"):
+            digest.update((static_dir / name).read_bytes())
+        script = (static_dir / "sw.js").read_text(encoding="utf-8")
+        script = script.replace("__CACHE_VERSION__", digest.hexdigest()[:8])
+        return Response(script, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
+
     application.mount("/static", StaticFiles(directory=static_dir), name="static")
     application.mount("/", StaticFiles(directory=static_dir, html=True), name="frontend")
     return application
