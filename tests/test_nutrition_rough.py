@@ -59,15 +59,17 @@ def test_patch_persists_rough_and_manual_overrides(tmp_path, monkeypatch):
         conn.close()
         url = f"/api/meals/{meal_id}"
         item = {"name_raw": "神秘料理", "grams": 100, "method": "炒", "rough": True,
-                "kcal": 205, "protein": 8, "fat": 11.5, "carb": 15}
+                "kcal": 205, "protein": 8, "fat": 11.5, "carb": 15, "rough_category": "混合菜品"}
         result = client.patch(url, json={"items": [item]}).json()
         assert result["items"][0]["rough"]
+        assert result["items"][0]["rough_category"] == "混合菜品"
         assert result["est_kcal_low"] == pytest.approx(205 * 0.7)
         assert client.get(url).json()["items"][0]["rough"]
         item.update(manual=True, kcal=333)
         result = client.patch(url, json={"items": [item]}).json()
         assert result["items"][0]["manual"] == 1
         assert not result["items"][0]["rough"]
+        assert result["items"][0]["rough_category"] is None
         assert result["items"][0]["kcal"] == 333
         assert not client.get(url).json()["items"][0]["rough"]
 

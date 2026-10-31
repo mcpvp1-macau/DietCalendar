@@ -25,6 +25,7 @@ class ItemIn(BaseModel):
     manual: bool = False
     user_edited: int = 0
     rough: bool = False
+    rough_category: str | None = None
     is_oil: bool = False
     confidence: float | None = None
     model_config = ConfigDict(extra="ignore")

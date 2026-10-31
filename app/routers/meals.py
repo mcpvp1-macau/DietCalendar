@@ -339,8 +339,8 @@ def _recalculate(conn, meal_id):
 def _insert_item(conn, meal_id, item, photo_id):
     raw = str(item.get("name_raw") or item.get("name") or "未命名")
     conn.execute(
-        """INSERT INTO items (meal_id,food_id,name_raw,name_norm,grams,method,kcal,protein,fat,carb,is_oil,confidence,rough,user_edited,source_photo_id)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)""",
+        """INSERT INTO items (meal_id,food_id,name_raw,name_norm,grams,method,kcal,protein,fat,carb,is_oil,confidence,rough,rough_category,user_edited,source_photo_id)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)""",
         (
             meal_id,
             item.get("food_id"),
@@ -352,6 +352,7 @@ def _insert_item(conn, meal_id, item, photo_id):
             int(bool(item.get("is_oil"))),
             _number(item.get("confidence")),
             int(bool(item.get("rough"))),
+            item.get("category") if item.get("rough") else None,
             photo_id,
         ),
     )
@@ -913,7 +914,7 @@ async def replace_meal_item(meal_id: int, item_id: int, payload: ItemIn) -> Meal
         raw_name = f"__pantry__:{source_id}:{basis['name']}" if table == "pantry" else basis["name"]
         with conn:
             conn.execute("""UPDATE items SET food_id=?, name_raw=?, name_norm=?, kcal=?, protein=?,
-                         fat=?, carb=?, manual=?, rough=0, confidence=1, user_edited=1
+                         fat=?, carb=?, manual=?, rough=0, rough_category=NULL, confidence=1, user_edited=1
                          WHERE id=? AND meal_id=?""",
                          (payload.food_id, raw_name, basis["name"],
                           *(grams * _number(basis[k + "100"]) / 100 for k in ("kcal", "protein", "fat", "carb")),
@@ -1044,6 +1045,7 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                         "manual": bool(raw.get("manual")),
                         "user_edited": int(bool(raw.get("user_edited"))),
                         "rough": bool(raw.get("rough") and not raw.get("manual") and food is None),
+                        "rough_category": raw.get("rough_category") if raw.get("rough") and not raw.get("manual") and basis is None else None,
                         "source_photo_id": raw.get("source_photo_id"),
                     }
                 )
@@ -1053,8 +1055,8 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                 conn.executemany(
                     """INSERT INTO items
                     (meal_id, food_id, name_raw, name_norm, grams, method, kcal, protein,
-                     fat, carb, confidence, is_oil, manual, rough, source_photo_id, user_edited)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                     fat, carb, confidence, is_oil, manual, rough, rough_category, source_photo_id, user_edited)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     [
                         (
                             meal_id,
@@ -1074,6 +1076,7 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                                     "is_oil",
                                     "manual",
                                     "rough",
+                                    "rough_category",
                                     "source_photo_id",
                                     "user_edited",
                                 )
