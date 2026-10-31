@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse
 
 from app import db
 from app.auth import require_user
-from app.schemas import ItemOut, MealOut, MealPatch, QuickMeal, PhotoRole, PhotoOut
+from app.schemas import ItemIn, ItemOut, MealOut, MealPatch, QuickMeal, PhotoRole, PhotoOut
 from app.services import nutrition, storage, vision
 
 
@@ -879,6 +879,37 @@ async def retry_meal(meal_id: int, background_tasks: BackgroundTasks) -> dict[st
         conn.close()
     background_tasks.add_task(_process_meal, meal_id, photo_key)
     return {"id": meal_id, "status": "pending"}
+
+
+@router.patch("/api/meals/{meal_id}/items/{item_id}")
+async def replace_meal_item(meal_id: int, item_id: int, payload: ItemIn) -> MealResponse:
+    if (payload.food_id is None) == (payload.pantry_id is None):
+        raise HTTPException(422, "请选择一个食物来源")
+    conn = db.connect()
+    try:
+        _get_active_meal(conn, meal_id)
+        item = conn.execute("SELECT * FROM items WHERE id=? AND meal_id=?", (item_id, meal_id)).fetchone()
+        if item is None:
+            raise HTTPException(404, "食物条目不存在")
+        if item["is_oil"]:
+            raise HTTPException(422, "不能替换烹调油")
+        table, source_id = ("foods", payload.food_id) if payload.food_id is not None else ("pantry", payload.pantry_id)
+        basis = conn.execute(f"SELECT * FROM {table} WHERE id=?", (source_id,)).fetchone()
+        if basis is None:
+            raise HTTPException(404, "食物来源不存在")
+        grams = item["grams"]
+        raw_name = f"__pantry__:{source_id}:{basis['name']}" if table == "pantry" else basis["name"]
+        with conn:
+            conn.execute("""UPDATE items SET food_id=?, name_raw=?, name_norm=?, kcal=?, protein=?,
+                         fat=?, carb=?, manual=?, rough=0, confidence=1, user_edited=1
+                         WHERE id=? AND meal_id=?""",
+                         (payload.food_id, raw_name, basis["name"],
+                          *(grams * _number(basis[k + "100"]) / 100 for k in ("kcal", "protein", "fat", "carb")),
+                          int(table == "pantry"), item_id, meal_id))
+            _recalculate(conn, meal_id)
+        return _meal_dict(conn, _get_active_meal(conn, meal_id), _meal_items(conn, meal_id))
+    finally:
+        conn.close()
 
 
 @router.patch("/api/meals/{meal_id}")

@@ -173,3 +173,22 @@ def test_quick_pantry_photo_and_patch_grams(client):
     assert updated.status_code == 200
     assert updated.json()['items'][0]['kcal'] == pytest.approx(120)
     assert updated.json()['items'][0]['pantry_id'] == pantry['id']
+
+
+def test_replace_item_preserves_identity_and_grams(client):
+    rice = client.get('/api/foods/search', params={'q': '米饭'}).json()['items'][0]
+    oats = next(x for x in client.get('/api/foods/search', params={'q': '燕麦片'}).json()['items'] if x['name'] == '燕麦片（干）')
+    pantry = client.post('/api/pantry', json={'name': '测试牛奶', 'kcal100': 60, 'protein100': 3}).json()
+    meal = client.post('/api/meals/quick', json={'items': [{'pantry_id': pantry['id'], 'grams': 150}]}).json()
+    item_id = meal['items'][0]['id']
+    url = f"/api/meals/{meal['id']}/items/{item_id}"
+    for source, expected in [({'food_id': rice['id']}, rice), ({'food_id': oats['id']}, oats), ({'pantry_id': pantry['id']}, pantry)]:
+        result = client.patch(url, json=source)
+        assert result.status_code == 200
+        updated = result.json()
+        item = next(i for i in updated['items'] if i['id'] == item_id)
+        assert item['grams'] == 150
+        assert item['kcal'] == pytest.approx(expected['kcal100'] * 1.5)
+        assert item['food_id'] == source.get('food_id')
+        assert item['pantry_id'] == source.get('pantry_id')
+    assert client.patch(url, json={'food_id': oats['id'], 'pantry_id': pantry['id']}).status_code == 422
