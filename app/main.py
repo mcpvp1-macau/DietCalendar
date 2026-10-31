@@ -68,12 +68,20 @@ def create_app() -> FastAPI:
 
     static_dir = Path(__file__).parent / "static"
 
+    def server_build() -> str:
+        """计算服务端静态资源构建号，排除 JS 中的构建号占位符。"""
+        digest = hashlib.sha256()
+        for name in ("styles.css", "sw.js", "app.js"):
+            content = (static_dir / name).read_bytes()
+            if name == "app.js":
+                content = content.replace(b"__BUILD__", b"")
+            digest.update(content)
+        return digest.hexdigest()[:8]
+
     @application.get("/healthz")
     async def healthz() -> dict[str, object]:
-        digest = hashlib.sha256()
-        for name in ("app.js", "styles.css", "sw.js"):
-            digest.update((static_dir / name).read_bytes())
-        return {"ok": True, "db": True, "model": settings.vision_model, "build": digest.hexdigest()[:8]}
+        # build 是服务端构建号；客户端显示其正在执行的 JS 中的构建号。
+        return {"ok": True, "db": True, "model": settings.vision_model, "build": server_build()}
 
     @application.get("/login", response_class=HTMLResponse)
     async def login_form() -> str:
@@ -121,16 +129,19 @@ def create_app() -> FastAPI:
     @application.api_route("/static/sw.js", methods=["GET", "HEAD"])
     @application.api_route("/sw.js", methods=["GET", "HEAD"])
     async def service_worker() -> Response:
-        digest = hashlib.sha256()
-        for name in ("styles.css", "app.js"):
-            digest.update((static_dir / name).read_bytes())
         script = (static_dir / "sw.js").read_text(encoding="utf-8")
-        script = script.replace("__CACHE_VERSION__", digest.hexdigest()[:8])
+        script = script.replace("__CACHE_VERSION__", server_build())
         return Response(script, media_type="application/javascript", headers={
             "Cache-Control": "no-cache, no-store, must-revalidate",
             "Service-Worker-Allowed": "/",
             "Pragma": "no-cache",
         })
+
+    @application.api_route("/static/app.js", methods=["GET", "HEAD"])
+    async def app_script() -> Response:
+        script = (static_dir / "app.js").read_text(encoding="utf-8")
+        script = script.replace("const BUILD='__BUILD__';", f"const BUILD='{server_build()}';")
+        return Response(script, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
 
     application.mount("/static", StaticFiles(directory=static_dir), name="static")
     application.mount("/", StaticFiles(directory=static_dir, html=True), name="frontend")
