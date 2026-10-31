@@ -351,25 +351,29 @@ function syncSheetViewport() {
   if (!dialogEl.open) return;
   const vv=window.visualViewport;
   const vh=Math.min(window.innerHeight,vv ? vv.height : Infinity);
+  const top=vv ? Math.max(0,vv.offsetTop) : 0;
   dialogEl.style.height=vh+'px';
+  dialogEl.style.transform=`translateY(${top}px)`;
 }
-let sheetFocusTimer, sheetFocusLateTimer, sheetOpenTimers=[];
+let sheetFocusTimers=[], sheetOpenTimers=[];
+const sheetSyncDelays=[0,50,100,200,300,500,800];
 function sheetFocusIn() {
-  syncSheetViewport(); clearTimeout(sheetFocusTimer); clearTimeout(sheetFocusLateTimer);
+  syncSheetViewport(); sheetFocusTimers.forEach(clearTimeout);
   reportGeometry('sheet-focusin');
-  sheetFocusTimer=setTimeout(syncSheetViewport,120);
-  sheetFocusLateTimer=setTimeout(syncSheetViewport,300);
+  sheetFocusTimers=sheetSyncDelays.map(delay=>setTimeout(syncSheetViewport,delay));
 }
 function sheetViewportResize() { reportGeometry('vv-resize'); }
 function sheetViewportScroll() { reportGeometry('vv-scroll'); }
 function detachSheetViewport() {
   const vv=window.visualViewport;
   window.removeEventListener('resize',syncSheetViewport);
+  window.removeEventListener('scroll',syncSheetViewport);
   window.removeEventListener('orientationchange',syncSheetViewport);
   sheetOpenTimers.forEach(clearTimeout); sheetOpenTimers=[];
   if (vv) { vv.removeEventListener('resize',syncSheetViewport); vv.removeEventListener('scroll',syncSheetViewport); vv.removeEventListener('resize',sheetViewportResize); vv.removeEventListener('scroll',sheetViewportScroll); }
-  overlay.removeEventListener('focusin',sheetFocusIn); clearTimeout(sheetFocusTimer); clearTimeout(sheetFocusLateTimer);
+  overlay.removeEventListener('focusin',sheetFocusIn); sheetFocusTimers.forEach(clearTimeout); sheetFocusTimers=[];
   dialogEl.style.height='';
+  dialogEl.style.transform='';
 }
 function hideOverlay() { if (dialogEl.open && overlay.querySelector('.sheet')) reportGeometry('sheet-close'); detachSheetViewport(); if (dialogEl.open) dialogEl.close(); }
 function sheet(html, structured=false) {
@@ -381,12 +385,13 @@ function sheet(html, structured=false) {
   },{passive:false});
   syncSheetViewport();
   reportGeometry('sheet-open');
-  sheetOpenTimers=[0,80,300].map(delay=>setTimeout(()=>{
+  sheetOpenTimers=sheetSyncDelays.map(delay=>setTimeout(()=>{
     if (!dialogEl.open) return;
     syncSheetViewport();
   },delay));
   sheetOpenTimers.push(setTimeout(()=>reportGeometry('sheet-open+400'),400));
   window.addEventListener('resize',syncSheetViewport);
+  window.addEventListener('scroll',syncSheetViewport);
   window.addEventListener('orientationchange',syncSheetViewport);
   if (window.visualViewport) { window.visualViewport.addEventListener('resize',syncSheetViewport); window.visualViewport.addEventListener('scroll',syncSheetViewport); window.visualViewport.addEventListener('resize',sheetViewportResize); window.visualViewport.addEventListener('scroll',sheetViewportScroll); }
   overlay.addEventListener('focusin',sheetFocusIn);
