@@ -426,7 +426,15 @@ function releaseSheetScroll() {
   const top=lockedScrollY; lockedScrollY=null;
   if (top!==null) window.scrollTo(0,top);
 }
-function hideOverlay() { sheetMask.classList.remove('on'); if (dialogEl.open && overlay.querySelector('.sheet')) reportGeometry('sheet-close'); detachSheetViewport(); if (dialogEl.open) dialogEl.close(); releaseSheetScroll(); }
+function hideOverlay() {
+  sheetMask.classList.remove('on');
+  const wasOpen=dialogEl.open;
+  if (wasOpen && overlay.querySelector('.sheet')) reportGeometry('sheet-close');
+  detachSheetViewport();
+  dialogEl.style.transform=''; dialogEl.style.height='';
+  if (wasOpen) { dialogEl.close(); document.activeElement?.blur(); }
+  releaseSheetScroll();
+}
 function sheet(html, structured=false) {
   if (lockedScrollY===null) lockedScrollY=window.scrollY;
   detachSheetViewport(); cleanupPantry();
