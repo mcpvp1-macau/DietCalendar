@@ -151,3 +151,8 @@ html,body{overflow-x:clip}
 .icon-button.replace-item[disabled]{opacity:.35}
 
 .sheet-body.compact-body{flex:0 1 auto;overscroll-behavior:auto;padding-bottom:0}
+
+:root{--sheet-dur:.22s;--sheet-ease:cubic-bezier(.22,.61,.36,1)}
+#sheet-mask{transition:opacity var(--sheet-dur) var(--sheet-ease)}
+.sheet{transform:translateY(0);opacity:1;transition:transform var(--sheet-dur) var(--sheet-ease),opacity var(--sheet-dur) var(--sheet-ease)}
+dialog.sheet-dialog.opening .sheet,dialog.sheet-dialog.closing .sheet{transform:translateY(24px);opacity:0}
