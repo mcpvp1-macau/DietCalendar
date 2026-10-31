@@ -117,10 +117,11 @@ html,body{min-height:100dvh;overflow-x:hidden}body{font-size:var(--text-15);line
 @media(prefers-reduced-motion:reduce){.meal-entry{animation:none}}
 html,body{overflow-x:clip}
 .meal-head{position:sticky;top:env(safe-area-inset-top);z-index:4;background:var(--bg);padding:10px 0 8px;margin:-10px 0 0;border-bottom:1px solid transparent}
-.meal-head.stuck{border-bottom-color:var(--line)}
+.meal-head.stuck{box-shadow:0 1px 0 var(--line)}
 .meal-time{display:flex;align-items:center;justify-content:center;gap:6px;margin:2px 0 0;font-size:15px;color:var(--fg);font-variant-numeric:tabular-nums}
 .meal-time button{min-width:32px;min-height:32px;font-size:15px;color:var(--muted)}
 
+.stick-sentinel{height:1px;margin:0 0 -1px;visibility:hidden;pointer-events:none}
 .calendar-sentinel{height:1px;margin:0 0 -1px;visibility:hidden;pointer-events:none}
 .calendar-sticky{position:sticky;top:0;z-index:4;background:var(--bg);padding:8px 0 6px;margin:-8px 0 -6px}
 .calendar-sticky.stuck{box-shadow:0 1px 0 var(--line)}
