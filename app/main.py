@@ -25,7 +25,6 @@ from app.auth import (
 )
 from app.config import settings
 from app.routers.calendar import router as calendar_router
-from app.routers.export import router as export_router
 from app.routers.backup import router as backup_router
 from app.routers.expenditure import router as expenditure_router
 from app.routers.foods import router as foods_router
@@ -167,7 +166,6 @@ def create_app() -> FastAPI:
     application.include_router(stats_router)
     application.include_router(foods_router)
     application.include_router(pantry_router)
-    application.include_router(export_router)
     application.include_router(backup_router)
 
     @application.api_route("/static/sw.js", methods=["GET", "HEAD"])

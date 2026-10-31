@@ -1,7 +1,4 @@
-"""日历、统计、食物搜索与 CSV 导出接口测试。"""
-
-import csv
-import io
+"""日历、统计与食物搜索接口测试。"""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -41,7 +38,7 @@ def _insert_fixture_data() -> None:
         conn.close()
 
 
-def test_calendar_stats_export_and_food_search(tmp_path, monkeypatch):
+def test_calendar_stats_and_food_search(tmp_path, monkeypatch):
     """两天有记录、一天无记录时各接口返回完整且正确的结构。"""
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "dietcal.db")
     monkeypatch.setattr(settings, "app_secret", "test-app-secret")
@@ -69,16 +66,6 @@ def test_calendar_stats_export_and_food_search(tmp_path, monkeypatch):
         assert stats_body["on_target_days"] == 1
         assert stats_body["protein_hit_days"] == 1
         assert stats_body["series"][-1] == {"date": "2026-10-29", "kcal": None, "protein": None}
-
-        exported = client.get("/api/export.csv")
-        assert exported.status_code == 200
-        assert exported.content.startswith(b"\xef\xbb\xbf")
-        rows = list(csv.reader(io.StringIO(exported.content.decode("utf-8-sig"))))
-        assert len(rows) == 4
-        assert rows[0] == [
-            "日期", "时间", "餐段", "食物", "克数", "热量kcal", "蛋白g",
-            "脂肪g", "碳水g", "识别名", "置信度", "是否手工修改",
-        ]
 
         search = client.get("/api/foods/search", params={"q": "鸡", "limit": 20})
         assert search.status_code == 200
