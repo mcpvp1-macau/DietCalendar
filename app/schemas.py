@@ -23,6 +23,7 @@ class ItemIn(BaseModel):
     fat: float | None = None
     carb: float | None = None
     manual: bool = False
+    user_edited: int = 0
     rough: bool = False
     is_oil: bool = False
     confidence: float | None = None

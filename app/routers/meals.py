@@ -1030,6 +1030,7 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                         "confidence": _number(raw.get("confidence")),
                         "is_oil": False,
                         "manual": bool(raw.get("manual")),
+                        "user_edited": int(bool(raw.get("user_edited"))),
                         "rough": bool(raw.get("rough") and not raw.get("manual") and food is None),
                         "source_photo_id": raw.get("source_photo_id"),
                     }
@@ -1041,12 +1042,12 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                     """INSERT INTO items
                     (meal_id, food_id, name_raw, name_norm, grams, method, kcal, protein,
                      fat, carb, confidence, is_oil, manual, rough, source_photo_id, user_edited)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     [
                         (
                             meal_id,
                             *(
-                                item.get(key)
+                                (int(bool(item.get(key))) if key == "user_edited" else item.get(key))
                                 for key in (
                                     "food_id",
                                     "name_raw",
@@ -1062,6 +1063,7 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                                     "manual",
                                     "rough",
                                     "source_photo_id",
+                                    "user_edited",
                                 )
                             ),
                         )
