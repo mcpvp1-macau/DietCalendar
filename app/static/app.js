@@ -369,13 +369,18 @@ function detachSheetViewport() {
 }
 function hideOverlay() { detachSheetViewport(); overlay.hidden=true; unlockOverlayScroll(); }
 function sheet(html, structured=false) {
+  const scrollY=window.scrollY;
   detachSheetViewport(); cleanupPantry(); lockOverlayScroll(); overlay.hidden=false;
   overlay.innerHTML=`<div class="backdrop"><div class="sheet${structured?'':' sheet-legacy'}" role="dialog" aria-modal="true"><div class="sheet-handle" aria-hidden="true"></div>${html}</div></div>`;
   overlay.querySelector('.backdrop').addEventListener('touchmove',event=>{
     if (!event.target.closest('.sheet-body')) event.preventDefault();
   },{passive:false});
   syncSheetViewport();
-  sheetOpenTimers=[0,80,300].map(delay=>setTimeout(syncSheetViewport,delay));
+  sheetOpenTimers=[0,80,300].map(delay=>setTimeout(()=>{
+    if (overlay.hidden) return;
+    if ((delay===0 || delay===300) && window.scrollY!==scrollY) window.scrollTo(0,scrollY);
+    syncSheetViewport();
+  },delay));
   window.addEventListener('resize',syncSheetViewport);
   window.addEventListener('orientationchange',syncSheetViewport);
   if (window.visualViewport) { window.visualViewport.addEventListener('resize',syncSheetViewport); window.visualViewport.addEventListener('scroll',syncSheetViewport); }
@@ -403,7 +408,7 @@ function lineChart(dates, lines, unit) {
 }
 function closeSheet() { clearPhotoSelection(); cleanupPantry(); hideOverlay(); overlay.innerHTML=''; state.searchSeq++; }
 function editItem(index) { const i=state.items[index], v=itemValues(i); sheet(`<div class="sheet-head"><h2>编辑食物</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><div class="sheet-body compact-body"><form id="item-form" data-index="${index}" class="form-grid section"><label class="field wide">名称<input name="name" value="${esc(i.name_raw || i.name_norm || '')}" required></label>${[['grams','克数',i.grams],['kcal','热量 kcal',v.kcal],['protein','蛋白 g',v.protein],['fat','脂肪 g',v.fat],['carb','碳水 g',v.carb]].map(([n,l,value])=>`<label class="field">${l}<input name="${n}" type="number" min="0" step="any" value="${esc(value)}" required></label>`).join('')}<p class="small muted wide">手改后不再按食物库换算</p></form></div><button class="primary sheet-save" type="submit" form="item-form">保存</button>`, true); }
-function foodSheet(replace=null) { state.replace=replace; sheet(`<div class="sheet-head"><h2>${replace===null?'添加食物':'替换食物'}</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><div class="sheet-body"><div id="food-results" class="muted small">输入名称搜索食物库</div><button class="text-button" data-action="create-food">没找到？自建食物</button></div><div class="sheet-search"><input class="search" id="food-search" placeholder="搜索食物" autocomplete="off"></div>`, true); overlay.querySelector('#food-search').focus(); }
+function foodSheet(replace=null) { state.replace=replace; sheet(`<div class="sheet-head"><h2>${replace===null?'添加食物':'替换食物'}</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><div class="sheet-body"><div id="food-results" class="muted small">输入名称搜索食物库</div><button class="text-button" data-action="create-food">没找到？自建食物</button></div><div class="sheet-search"><input class="search" id="food-search" placeholder="搜索食物" autocomplete="off"></div>`, true); overlay.querySelector('#food-search')?.focus({preventScroll:true}); }
 async function foodSourceSheet() {
   const data=await api('/api/pantry?limit=100'); if(state.page!=='meal')return;
   const n=(data.items||[]).length;
@@ -411,6 +416,7 @@ async function foodSourceSheet() {
 }
 function mealPantrySheet() {
   sheet(`<div class="sheet-head"><h2>从储藏库选择</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><div class="sheet-body"><div id="meal-pantry-results" class="meal-pantry-results"></div></div><div class="sheet-search"><input class="search" id="meal-pantry-search" placeholder="搜索储藏库" autocomplete="off"></div>`, true);
+  overlay.querySelector('#meal-pantry-search')?.focus({preventScroll:true});
   run(()=>searchMealPantry('',++state.pantrySeq));
 }
 async function searchMealPantry(q,seq) {
@@ -509,6 +515,7 @@ async function selectCustomFood(food, form) {
 function pantryForm(item=null, custom=false) {
   if(custom) {
     sheet(`<div class="sheet-head"><h2>自定义食物</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><div class="sheet-body"><div id="custom-food-results" class="muted small"></div><div id="label-preview"></div><button class="secondary section" data-action="custom-photo">＋ 加一张照片（可选）</button><form id="pantry-form" data-custom="true" data-mode="serving" class="form-grid section"><label class="field wide">名称<input name="name" required></label><label class="field wide">分类<input name="category"></label><div id="custom-food-source" class="wide muted small"></div><button type="button" class="text-button wide" data-action="custom-mode">按每 100 g 填</button>${[['kcal100','这一份多少 kcal'],['protein100','这一份蛋白 g'],['fat100','这一份脂肪 g'],['carb100','这一份碳水 g'],['fiber100','这一份膳食纤维 g'],['default_g','份量克数']].map(([n,l])=>`<label class="field"><span data-label="${n}">${l}</span><input name="${n}" type="number" min="${n==='default_g'?'1':n==='kcal100'?'0.000001':'0'}" ${n==='default_g'?'max="2000"':''} step="any" value="${n==='default_g'?100:''}" ${n==='kcal100'||n==='default_g'?'required':''}></label>`).join('')}<div id="custom-food-preview" class="wide muted small" aria-live="polite"></div><label class="field wide">份量描述<input name="serving_label" placeholder="如 1 瓶 500 ml"></label></form></div><button class="primary sheet-save" type="submit" form="pantry-form">保存并加入</button><div class="sheet-search"><input class="search" id="custom-food-search" placeholder="从种子库搜索，可直接带出营养（可跳过）" autocomplete="off"></div>`, true);
+    overlay.querySelector('#custom-food-search')?.focus({preventScroll:true});
     return;
   }
   sheet(`<div class="sheet-head"><h2>${item?'编辑食物':'新增食物'}</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><div id="label-preview">${item?.photo_key?`<div class="label-preview">${image('/api/media/'+String(item.photo_key).replace(/^\/+/,''),'label-preview-img','已有标签照片')}<span class="small muted">已有照片</span></div>`:''}</div><button class="secondary section" data-action="label-photo" aria-label="拍营养成分表">拍营养成分表</button><div id="label-message"></div><form id="pantry-form" data-id="${item?esc(item.id):''}" class="form-grid section"><label class="field wide">名称<input name="name" value="${esc(item?.name||'')}" required></label><label class="field wide">分类<input name="category" value="${esc(item?.category||'')}"></label>${[['kcal100','热量 kcal / 100g'],['protein100','蛋白 g / 100g'],['fat100','脂肪 g / 100g'],['carb100','碳水 g / 100g'],['fiber100','膳食纤维 g / 100g'],['default_g','每份克数']].map(([n,l])=>`<label class="field">${l}<input name="${n}" type="number" min="${n==='default_g'?'0.001':'0'}" step="any" value="${esc(item?.[n]??(n==='default_g'?100:n==='kcal100'?'':0))}" ${n==='kcal100'||n==='default_g'?'required':''}></label>`).join('')}<label class="field wide">份量描述<input name="serving_label" placeholder="如 1 瓶 500 ml" value="${esc(item?.serving_label||'')}"></label><button class="primary wide" type="submit">保存</button></form>`);
