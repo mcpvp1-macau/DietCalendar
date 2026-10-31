@@ -351,7 +351,7 @@ let lastSheetH='', lastSheetT='', lockedScrollY=null;
 function sheetViewportValues() {
   const vv=window.visualViewport;
   const vh=Math.round(Math.min(window.innerHeight,vv ? vv.height : Infinity));
-  const top=lockedScrollY ?? 0;
+  const top=vv ? Math.max(0,vv.offsetTop) : 0;
   return [vh+'px',`translateY(${top}px)`];
 }
 function syncSheetViewport() {
