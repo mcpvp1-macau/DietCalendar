@@ -348,10 +348,9 @@ function syncSheetViewport() {
   if (!overlay || overlay.hidden) return;
   const vv=window.visualViewport;
   const vh=Math.min(window.innerHeight,vv ? vv.height : Infinity);
-  const top=vv ? Math.max(0,Math.min(vv.offsetTop,window.innerHeight-vh)) : 0;
   const backdrop=overlay.querySelector('.backdrop');
   if (!backdrop) return;
-  backdrop.style.top=top+'px'; backdrop.style.height=vh+'px';
+  backdrop.style.top='0px'; backdrop.style.height=vh+'px';
 }
 let sheetFocusTimer, sheetFocusLateTimer, sheetOpenTimers=[], overlayOverflow;
 function lockOverlayScroll() {
