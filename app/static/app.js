@@ -425,18 +425,25 @@ function releaseSheetScroll() {
   const top=lockedScrollY; lockedScrollY=null;
   if (top!==null) window.scrollTo(0,top);
 }
-function hideOverlay() {
-  if (!dialogEl.open) return;
-  if (overlay.querySelector('.sheet')) reportGeometry('sheet-close');
-  detachSheetViewport(true);
-  document.activeElement?.blur();
-  sheetMask.classList.remove('on');
-  dialogEl.style.transform=''; dialogEl.style.height='';
-  dialogEl.close(); dialogEl.style.display='';
-  overlay.innerHTML='';
-  releaseSheetScroll();
+let closingSheet=false;
+function hideOverlay(cleanup) {
+  if (!dialogEl.open || closingSheet) return;
+  closingSheet=true;
+  try {
+    if (cleanup) cleanup();
+    if (overlay.querySelector('.sheet')) reportGeometry('sheet-close');
+    detachSheetViewport(true);
+    document.activeElement?.blur();
+    dialogEl.style.transform=''; dialogEl.style.height='';
+    dialogEl.close();
+    sheetMask.classList.remove('on');
+    dialogEl.style.display='';
+    overlay.innerHTML='';
+    releaseSheetScroll();
+  } finally { closingSheet=false; }
 }
 function sheet(html, structured=false) {
+  if (closingSheet) return;
   if (lockedScrollY===null) lockedScrollY=window.scrollY;
   detachSheetViewport(); cleanupPantry();
   overlay.innerHTML=`<div class="backdrop"><div class="sheet${structured?'':' sheet-legacy'}" role="dialog" aria-modal="true"><div class="sheet-handle" aria-hidden="true"></div>${html}</div></div>`;
@@ -479,7 +486,7 @@ function lineChart(dates, lines, unit) {
   const labels=dates.map((d,i)=>i===0||i===dates.length-1?`<text x="${x(i)}" y="${height-5}" text-anchor="${i===0?'start':'end'}">${esc(d.slice(5))}</text>`:'').join('');
   return `<svg class="chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${unit==='kg'?'体重趋势':'消耗与摄入趋势'}"><text x="0" y="${top+5}">${unit==='kg'?max.toFixed(1):kcal(max)}</text><text x="0" y="${height-bottom}">${unit==='kg'?min.toFixed(1):kcal(min)}</text>${paths}${labels}</svg>`;
 }
-function closeSheet() { clearPhotoSelection(); cleanupPantry(); hideOverlay(); state.searchSeq++; }
+function closeSheet() { hideOverlay(()=>{clearPhotoSelection(); cleanupPantry();}); state.searchSeq++; }
 function editItem(index) { const i=state.items[index], v=itemValues(i); sheet(`<div class="sheet-head"><h2>编辑食物</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><div class="sheet-body compact-body"><form id="item-form" data-index="${index}" class="form-grid section"><label class="field wide">名称<input name="name" value="${esc(i.name_raw || i.name_norm || '')}" required></label>${[['grams','克数',i.grams],['kcal','热量 kcal',v.kcal],['protein','蛋白 g',v.protein],['fat','脂肪 g',v.fat],['carb','碳水 g',v.carb]].map(([n,l,value])=>`<label class="field">${l}<input name="${n}" type="number" min="0" step="any" value="${esc(value)}" required></label>`).join('')}<p class="small muted wide">手改后不再按食物库换算</p></form></div><button class="primary sheet-save" type="submit" form="item-form">保存</button>`, true); }
 function foodSheet(replace=null) { state.replace=replace; sheet(`<div class="sheet-head"><h2>${replace===null?'添加食物':'替换食物'}</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><div class="sheet-body"><div id="food-results" class="muted small">输入名称搜索食物库</div><button class="text-button" data-action="create-food">没找到？自建食物</button></div><div class="sheet-search"><input class="search" id="food-search" placeholder="搜索食物" autocomplete="off"></div>`, true); overlay.querySelector('#food-search')?.focus({preventScroll:true}); }
 async function foodSourceSheet() {
@@ -798,8 +805,9 @@ function photoActionSheet(index) {
   sheet(`<div class="sheet-head"><h2>照片操作</h2><button class="icon-button" data-action="close-sheet">×</button></div><button class="action-row" data-photo-role="${index}">${p.role==='recognize'?'识别 → 仅存档':'仅存档 → 识别'}</button>${(p.status==='failed'||(p.status==='pending'&&p.processing_at&&seconds(p)>=180))?`<button class="action-row" data-photo-retry="${index}">重试识别</button>`:''}<button class="action-row danger" data-photo-delete-ask="${index}">删除这张照片</button><div id="photo-confirm"></div>`);
 }
 function showPhotoViewer(index) {
+  if (closingSheet) return;
   const photos=state.meal.photos; if(!photos[index])return;
-  cancelSheetClose(); detachSheetViewport(); releaseSheetScroll(); overlay.innerHTML=`<div class="photo-viewer" data-viewer-close><div class="photo-viewer-strip">${photos.map(p=>image(p.view_url||p.photo_url,'viewer-image')).join('')}</div><button class="photo-viewer-close" data-action="close-sheet" aria-label="关闭">×</button></div>`;
+  detachSheetViewport(); releaseSheetScroll(); overlay.innerHTML=`<div class="photo-viewer" data-viewer-close><div class="photo-viewer-strip">${photos.map(p=>image(p.view_url||p.photo_url,'viewer-image')).join('')}</div><button class="photo-viewer-close" data-action="close-sheet" aria-label="关闭">×</button></div>`;
   sheetMask.classList.add('on');
   if (!dialogEl.open) dialogEl.showModal();
   const strip=overlay.querySelector('.photo-viewer-strip'); setTimeout(()=>{strip.scrollLeft=index*strip.clientWidth;},0);
