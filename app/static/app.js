@@ -3,10 +3,10 @@ const BUILD='__BUILD__';
 
 const view = document.querySelector('#view');
 const nav = document.querySelector('#nav');
-const dialogEl = document.createElement('dialog');
-dialogEl.className = 'sheet-dialog';
-document.body.appendChild(dialogEl);
-const overlay = dialogEl;
+const overlay = document.createElement('div');
+overlay.id = 'sheet-layer';
+overlay.hidden = true;
+document.body.appendChild(overlay);
 const notice = document.querySelector('#notice');
 const slots = {breakfast:'早餐', lunch:'午餐', dinner:'晚餐', snack:'加餐'};
 // 与 app/routers/meals.py::_slot_for 保持一致
@@ -355,9 +355,9 @@ function sheetViewportValues() {
   return [vh+'px',top+'px'];
 }
 function syncSheetViewport() {
-  if (!dialogEl.open) return;
+  if (overlay.hidden) return;
   const [h,t]=sheetViewportValues();
-  const backdrop=dialogEl.querySelector(':scope > .backdrop');
+  const backdrop=overlay.querySelector(':scope > .backdrop');
   if (!backdrop) return;
   if (h!==lastSheetH) { backdrop.style.height=h; lastSheetH=h; }
   if (t!==lastSheetT) { backdrop.style.top=t; lastSheetT=t; }
@@ -368,7 +368,7 @@ const sheetSyncDelays=[0,50,100,200,300,500,800];
 function alignSheetInput(el) {
   if (!el.matches('input,textarea,select')) return null;
   if (el.closest('.sheet-search')) {
-    const body=dialogEl.querySelector('.sheet-body'), vv=window.visualViewport;
+    const body=overlay.querySelector('.sheet-body'), vv=window.visualViewport;
     if (body && el.getBoundingClientRect().bottom>(vv ? vv.height : window.innerHeight)-4) body.scrollTop=body.scrollHeight;
     return body;
   }
@@ -404,7 +404,7 @@ function sheetFocusIn(event) {
 }
 function syncSheetViewportOnce(event) { syncSheetViewport(); reportGeometry(event.type==='resize'?'vv-resize':'vv-scroll'); }
 function keepPageFrozen(event) {
-  if (!dialogEl.open || lockedScrollY===null) return;
+  if (overlay.hidden || lockedScrollY===null) return;
   if (Math.abs(window.scrollY-lockedScrollY)>1) window.scrollTo(0,lockedScrollY);
   syncSheetViewport();
   if (event?.currentTarget===window.visualViewport) reportGeometry('vv-scroll');
@@ -418,7 +418,7 @@ function detachSheetViewport(preserveGeometry=false) {
   if (vv) { vv.removeEventListener('resize',syncSheetViewportOnce); vv.removeEventListener('scroll',keepPageFrozen); }
   overlay.removeEventListener('pointerdown',sheetPointerDown); cancelAnimationFrame(sheetFocusFrame); sheetPointerFocus=null;
   overlay.removeEventListener('focusin',sheetFocusIn); sheetFocusTimers.forEach(clearTimeout); sheetFocusTimers=[];
-  if (!preserveGeometry) { dialogEl.style.height=''; dialogEl.style.transform=''; }
+  if (!preserveGeometry) { overlay.style.height=''; overlay.style.transform=''; }
   lastSheetH=''; lastSheetT='';
 }
 function releaseSheetScroll() {
@@ -427,16 +427,15 @@ function releaseSheetScroll() {
 }
 let closingSheet=false;
 function hideOverlay(cleanup) {
-  if (!dialogEl.open || closingSheet) return;
+  if (overlay.hidden || closingSheet) return;
   closingSheet=true;
   try {
     if (cleanup) cleanup();
     if (overlay.querySelector('.sheet')) reportGeometry('sheet-close');
     detachSheetViewport(true);
     document.activeElement?.blur();
-    dialogEl.style.transform=''; dialogEl.style.height='';
-    dialogEl.close();
-    dialogEl.style.display='';
+    overlay.style.transform=''; overlay.style.height='';
+    overlay.hidden=true;
     overlay.innerHTML='';
     releaseSheetScroll();
   } finally { closingSheet=false; }
@@ -446,14 +445,14 @@ function sheet(html, structured=false) {
   if (lockedScrollY===null) lockedScrollY=window.scrollY;
   detachSheetViewport(); cleanupPantry();
   overlay.innerHTML=`<div class="dialog-veil"></div><div class="backdrop"><div class="sheet${structured?'':' sheet-legacy'}" role="dialog" aria-modal="true"><div class="sheet-handle" aria-hidden="true"></div>${html}</div></div>`;
-  if (!dialogEl.open) dialogEl.showModal();
+  overlay.hidden=false;
   overlay.querySelector('.backdrop').addEventListener('touchmove',event=>{
     if (!event.target.closest('.sheet-body')) event.preventDefault();
   },{passive:false});
   syncSheetViewport();
   reportGeometry('sheet-open');
   sheetOpenTimers=sheetSyncDelays.map(delay=>setTimeout(()=>{
-    if (!dialogEl.open) return;
+    if (overlay.hidden) return;
     syncSheetViewport();
   },delay));
   sheetOpenTimers.push(setTimeout(()=>reportGeometry('sheet-open+400'),400));
@@ -499,7 +498,7 @@ function mealPantrySheet() {
 }
 async function searchMealPantry(q,seq) {
   const data=await api(`/api/pantry?q=${encodeURIComponent(q)}&limit=100`), results=overlay.querySelector('#meal-pantry-results');
-  if(seq!==state.pantrySeq||!dialogEl.open||!results)return;
+  if(seq!==state.pantrySeq||overlay.hidden||!results)return;
   results.items=data.items||[]; results.innerHTML=results.items.map((f,i)=>`<button class="food-result meal-pantry-row" data-meal-pantry-index="${i}">${f.photo_key?image('/api/media/'+encodeURIComponent(f.photo_key),'item-thumb','食物照片'):''}<span class="meal-pantry-info"><strong>${esc(f.name)}</strong><small>${esc(f.kcal100)} kcal/100g · 蛋白 ${esc(f.protein100)} g</small></span><span class="meal-pantry-plus">＋</span></button>`).join('')||'<span class="muted small">没有找到食物</span>';
 }
 function chooseMealPantry(f) {
@@ -507,7 +506,7 @@ function chooseMealPantry(f) {
   for(const key of ['kcal','protein','fat','carb'])item[key]=(Number(f[key+'100'])||0)*grams/100;
   state.items.push(normalizeItem(item)); hideOverlay(); renderMeal();
 }
-async function searchFoods(q, seq) { const data=await api(`/api/foods/search?q=${encodeURIComponent(q)}&limit=20`); if(seq!==state.searchSeq||!dialogEl.open||!overlay.querySelector('#food-results'))return; const results=overlay.querySelector('#food-results'); results.innerHTML=(data.items||[]).map((f,i)=>`<button class="food-result" data-food-index="${i}"><strong>${esc(f.name)}</strong><small>${esc(f.category || '未分类')} · ${kcal(f.kcal100)} kcal/100g · 默认 ${kcal(f.default_g)} g<br>按 100 g 数据换算</small></button>`).join('') || '没有找到食物'; results.foods=data.items||[]; }
+async function searchFoods(q, seq) { const data=await api(`/api/foods/search?q=${encodeURIComponent(q)}&limit=20`); if(seq!==state.searchSeq||overlay.hidden||!overlay.querySelector('#food-results'))return; const results=overlay.querySelector('#food-results'); results.innerHTML=(data.items||[]).map((f,i)=>`<button class="food-result" data-food-index="${i}"><strong>${esc(f.name)}</strong><small>${esc(f.category || '未分类')} · ${kcal(f.kcal100)} kcal/100g · 默认 ${kcal(f.default_g)} g<br>按 100 g 数据换算</small></button>`).join('') || '没有找到食物'; results.foods=data.items||[]; }
 async function chooseFood(f) { if(f.fat100==null || f.carb100==null) f={...f,...await api(`/api/foods/${encodeURIComponent(f.id)}/nutrition`)}; const old=state.replace===null?null:state.items[state.replace], grams=old ? Number(old.grams)||0 : Number(f.default_g)||100; const item=normalizeItem({name_raw:f.name,name_norm:f.name,food_id:f.id,category:f.category || '',grams,method:old?.method || '其他',kcal:(Number(f.kcal100)||0)*grams/100,protein:(Number(f.protein100)||0)*grams/100,fat:(Number(f.fat100)||0)*grams/100,carb:(Number(f.carb100)||0)*grams/100,confidence:1,manual:false,rough:false,matched:true}); if(state.replace===null)state.items.push(item);else state.items[state.replace]=item; hideOverlay(); renderMeal(); }
 function createFoodForm() { sheet(`<div class="sheet-head"><h2>自建食物</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><div class="sheet-body"><form id="food-form" class="form-grid section"><label class="field wide">名称<input name="name" required></label><label class="field wide">分类<input name="category" required></label>${[['kcal100','热量 kcal / 100g'],['protein100','蛋白 g / 100g'],['fat100','脂肪 g / 100g'],['carb100','碳水 g / 100g']].map(([n,l])=>`<label class="field">${l}<input name="${n}" type="number" min="0" step="any" required></label>`).join('')}</form></div><button class="primary sheet-save" type="submit" form="food-form">保存并加入</button>`, true); }
 async function stats() {
@@ -560,14 +559,14 @@ async function pantryPage() {
 async function searchPantry(q, seq, selector) {
   const data=await api(`/api/pantry?q=${encodeURIComponent(q)}&limit=50`);
   const container=selector?overlay.querySelector('#pantry-results'):view.querySelector('#pantry-list');
-  if(seq!==state.pantrySeq||!container||(selector&&!dialogEl.open)||(!selector&&state.page!=='pantry'))return;
+  if(seq!==state.pantrySeq||!container||(selector&&overlay.hidden)||(!selector&&state.page!=='pantry'))return;
   state.pantryItems=data.items||[];
   container.innerHTML=pantryRows(state.pantryItems,selector) || (q?'没有找到食物':selector?'还没有储藏的食物':'<div class="empty-state"><p>还没有储藏的食物</p><button class="primary" data-action="pantry-new">新增</button></div>');
 }
 const customNutrients=['kcal100','protein100','fat100','carb100'];
 async function searchCustomFoods(q, seq, form) {
   const data=await api(`/api/foods/search?q=${encodeURIComponent(q)}&limit=20`);
-  if(seq!==state.searchSeq||!dialogEl.open||overlay.querySelector('#pantry-form')!==form)return;
+  if(seq!==state.searchSeq||overlay.hidden||overlay.querySelector('#pantry-form')!==form)return;
   const results=overlay.querySelector('#custom-food-results'); results.foods=data.items||[];
   results.innerHTML=results.foods.map((f,i)=>`<button type="button" class="food-result" data-custom-food-index="${i}"><strong>${esc(f.name)}</strong><small>${kcal(f.kcal100)} kcal/100g</small></button>`).join('')||'没有找到食物';
 }
@@ -580,7 +579,7 @@ function updateCustomPreview(form, updateFields=false) {
 }
 async function selectCustomFood(food, form) {
   const seq=++state.searchSeq, nutrition=await api(`/api/foods/${encodeURIComponent(food.id)}/nutrition`);
-  if(seq!==state.searchSeq||!dialogEl.open||overlay.querySelector('#pantry-form')!==form)return;
+  if(seq!==state.searchSeq||overlay.hidden||overlay.querySelector('#pantry-form')!==form)return;
   const f={...food,...nutrition}, grams=Number(f.default_g)||100;
   form.elements.default_g.value=grams;
   if(form.dataset.mode!=='serving') form.querySelector('[data-action="custom-mode"]').click();
@@ -630,7 +629,7 @@ async function customPhoto(file) {
     const w=source.width||source.naturalWidth,h=source.height||source.naturalHeight,scale=Math.min(1,1024/Math.max(w,h)),canvas=document.createElement('canvas');
     canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));canvas.getContext('2d').drawImage(source,0,0,canvas.width,canvas.height);
     const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('导出失败')),'image/jpeg',0.9));
-    if(!form.isConnected||!dialogEl.open)return;
+    if(!form.isConnected||overlay.hidden)return;
     if(form.previewUrl)URL.revokeObjectURL(form.previewUrl);form.cropBlob=blob;form.previewUrl=URL.createObjectURL(blob);
     overlay.querySelector('#label-preview').innerHTML=`<div class="label-preview"><img class="label-preview-img" src="${form.previewUrl}" alt="食物照片"><span class="small muted">已选择照片</span></div>`;
   } catch {showNotice('无法读取照片，请重试');} finally {source?.close?.(); if(form.isConnected)submit.disabled=false;}
@@ -645,7 +644,7 @@ async function openLabelCrop(file, form) {
       try { source=await new Promise((resolve,reject)=>{const img=new Image(); img.onload=()=>resolve(img); img.onerror=reject; img.src=url;}); }
       finally { URL.revokeObjectURL(url); }
     }
-    if(!form.isConnected || !dialogEl.open) { source.close?.(); return; }
+    if(!form.isConnected || overlay.hidden) { source.close?.(); return; }
     overlay.querySelector('.crop-backdrop')?.cleanup();
     const layer=document.createElement('div'); layer.className='backdrop crop-backdrop';
     layer.innerHTML=`<div class="sheet crop-sheet" role="dialog" aria-modal="true" aria-label="框出营养成分表"><div class="sheet-head crop-head"><button class="text-button" data-crop="retake" aria-label="重拍">‹ 重拍</button><h2>框出营养成分表</h2><button class="text-button" data-crop="done" aria-label="完成裁剪">完成</button></div><div class="crop-image-wrap"><div class="crop-stage"><img class="crop-image" alt="待裁剪的营养成分表"><div class="crop-box" aria-label="裁剪区域"><span class="crop-handle nw" data-corner="nw"></span><span class="crop-handle ne" data-corner="ne"></span><span class="crop-handle sw" data-corner="sw"></span><span class="crop-handle se" data-corner="se"></span></div></div></div><div class="crop-controls"><button class="secondary" data-crop="all" aria-label="全选图片">全选</button><button class="secondary" data-crop="rotate" aria-label="旋转 90 度">旋转 90°</button><button class="secondary" data-crop="reset" aria-label="重置裁剪">重置</button><button class="secondary" data-crop="cancel" aria-label="取消裁剪">取消</button></div><p class="crop-status small muted" aria-live="polite"></p></div>`;
@@ -806,7 +805,7 @@ function showPhotoViewer(index) {
   if (closingSheet) return;
   const photos=state.meal.photos; if(!photos[index])return;
   detachSheetViewport(); releaseSheetScroll(); overlay.innerHTML=`<div class="dialog-veil"></div><div class="photo-viewer" data-viewer-close><div class="photo-viewer-strip">${photos.map(p=>image(p.view_url||p.photo_url,'viewer-image')).join('')}</div><button class="photo-viewer-close" data-action="close-sheet" aria-label="关闭">×</button></div>`;
-  if (!dialogEl.open) dialogEl.showModal();
+  overlay.hidden=false;
   const strip=overlay.querySelector('.photo-viewer-strip'); setTimeout(()=>{strip.scrollLeft=index*strip.clientWidth;},0);
 }
 function shiftMonth(delta) { view.dataset.direction=delta>0?'next':'prev'; const [y,m]=state.month.split('-').map(Number); state.month=monthKey(new Date(y,m-1+delta,1)); run(calendar); }
@@ -879,7 +878,7 @@ document.addEventListener('click', event=>{
   else if(action==='oil-auto') { clearTimeout(methodTimer); run(()=>saveMethod(state.meal.id,'auto')); }
   else if(action==='save-meal') run(async()=>{ clearTimeout(methodTimer); await api(`/api/meals/${encodeURIComponent(state.meal.id)}`,json('PATCH',{items:mealItemsPayload()})); backToDay(); showNotice('已保存'); });
 });
-dialogEl.addEventListener('cancel',event=>{ event.preventDefault(); closeSheet(); });
+document.addEventListener('keydown',event=>{ if(event.key==='Escape' && !overlay.hidden) { event.preventDefault(); closeSheet(); } });
 overlay.addEventListener('click',event=>{ if(event.target.hasAttribute('data-viewer-close') || event.target.classList.contains('photo-viewer-strip')) {hideOverlay(); return;} if(event.target.classList.contains('dialog-veil')) { closeSheet(); } });
 document.addEventListener('input',event=>{
   const el=event.target;
