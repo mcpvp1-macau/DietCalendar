@@ -425,55 +425,32 @@ function releaseSheetScroll() {
   const top=lockedScrollY; lockedScrollY=null;
   if (top!==null) window.scrollTo(0,top);
 }
-let sheetCloseCancel = null;
-function cancelSheetClose() {
-  if (sheetCloseCancel) sheetCloseCancel();
-}
 function hideOverlay() {
-  if (!dialogEl.open || sheetCloseCancel) return;
-  const panel=overlay.querySelector('.sheet');
-  if (panel) reportGeometry('sheet-close');
+  if (!dialogEl.open) return;
+  if (overlay.querySelector('.sheet')) reportGeometry('sheet-close');
   detachSheetViewport(true);
   document.activeElement?.blur();
   sheetMask.classList.remove('on');
-  dialogEl.classList.remove('open','opening');
-  dialogEl.classList.add('closing');
-  let finished=false, timer;
-  const cleanup=()=>{
-    clearTimeout(timer);
-    sheetCloseCancel=null;
-  };
-  const done=()=>{
-    if (finished) return;
-    finished=true; cleanup();
-    dialogEl.classList.remove('open','opening','closing');
-    dialogEl.style.transform=''; dialogEl.style.height='';
-    if (dialogEl.open) dialogEl.close(); dialogEl.style.display='';
-    overlay.innerHTML='';
-    releaseSheetScroll();
-  };
-  sheetCloseCancel=()=>{ if (finished) return; finished=true; cleanup(); dialogEl.classList.remove('closing'); };
-  timer=setTimeout(done, reducedMotion()?0:240);
+  dialogEl.style.transform=''; dialogEl.style.height='';
+  dialogEl.close(); dialogEl.style.display='';
+  overlay.innerHTML='';
+  releaseSheetScroll();
 }
 function sheet(html, structured=false) {
-  cancelSheetClose();
   if (lockedScrollY===null) lockedScrollY=window.scrollY;
   detachSheetViewport(); cleanupPantry();
   overlay.innerHTML=`<div class="backdrop"><div class="sheet${structured?'':' sheet-legacy'}" role="dialog" aria-modal="true"><div class="sheet-handle" aria-hidden="true"></div>${html}</div></div>`;
-  dialogEl.classList.remove('open','closing');
-  dialogEl.classList.add('opening');
-  if (!dialogEl.open) dialogEl.showModal();
-  void overlay.querySelector('.sheet').offsetHeight;
   sheetMask.classList.add('on');
+  if (!dialogEl.open) dialogEl.showModal();
   overlay.querySelector('.backdrop').addEventListener('touchmove',event=>{
     if (!event.target.closest('.sheet-body')) event.preventDefault();
   },{passive:false});
   syncSheetViewport();
   reportGeometry('sheet-open');
-  sheetOpenTimers=[setTimeout(()=>{ if (dialogEl.open) dialogEl.classList.add('open'); },20), ...sheetSyncDelays.map(delay=>setTimeout(()=>{
+  sheetOpenTimers=sheetSyncDelays.map(delay=>setTimeout(()=>{
     if (!dialogEl.open) return;
     syncSheetViewport();
-  },delay))];
+  },delay));
   sheetOpenTimers.push(setTimeout(()=>reportGeometry('sheet-open+400'),400));
   window.addEventListener('resize',syncSheetViewport);
   window.addEventListener('scroll',keepPageFrozen,{passive:true});

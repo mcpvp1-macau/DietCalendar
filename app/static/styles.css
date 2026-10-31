@@ -133,7 +133,7 @@ html,body{overflow-x:clip}
 .day-head.stuck{box-shadow:0 1px 0 var(--line)}
 
 .backdrop{overscroll-behavior:none;touch-action:none}
-.sheet{width:min(100%,560px);max-height:100%;display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:contain;touch-action:manipulation;flex:0 0 auto;background:var(--surface);border-radius:24px 24px 0 0;box-shadow:var(--shadow-2);-webkit-overflow-scrolling:touch;padding:20px 0 0;transform:translateY(100%);opacity:0;transition:transform var(--sheet-dur) var(--sheet-ease),opacity var(--sheet-dur) var(--sheet-ease);will-change:transform,opacity}
+.sheet{width:min(100%,560px);max-height:100%;display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:contain;touch-action:manipulation;flex:0 0 auto;background:var(--surface);border-radius:24px 24px 0 0;box-shadow:var(--shadow-2);-webkit-overflow-scrolling:touch;padding:20px 0 0;transform:none;opacity:1}
 .sheet-legacy{display:block;overflow:auto;overscroll-behavior:auto;max-height:100%;padding:20px 20px calc(20px + env(safe-area-inset-bottom))}
 .sheet-handle,.sheet-head,.sheet-search,.sheet-save{flex:none}
 .sheet:not(.sheet-legacy)>.sheet-head{padding:0 20px}
@@ -152,6 +152,3 @@ html,body{overflow-x:clip}
 
 .sheet-body.compact-body{flex:0 1 auto;overscroll-behavior:auto;padding-bottom:0}
 
-:root{--sheet-dur:.22s;--sheet-ease:cubic-bezier(.22,.61,.36,1)}
-#sheet-mask{transition:opacity var(--sheet-dur) var(--sheet-ease)}
-dialog.sheet-dialog.open .sheet{transform:translateY(0);opacity:1}
