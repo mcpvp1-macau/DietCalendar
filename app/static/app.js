@@ -336,17 +336,21 @@ function syncSheetViewport() {
   if (!backdrop) return;
   backdrop.style.top=top+'px'; backdrop.style.height=vh+'px';
 }
-let sheetFocusTimer, overlayBodyOverflow;
+let sheetFocusTimer, overlayOverflow;
 function lockOverlayScroll() {
-  if (overlayBodyOverflow !== undefined) return;
-  overlayBodyOverflow={value:document.body.style.getPropertyValue('overflow'), priority:document.body.style.getPropertyPriority('overflow')};
-  document.body.style.setProperty('overflow','hidden');
+  if (overlayOverflow !== undefined) return;
+  overlayOverflow=[document.documentElement,document.body].map(el=>({value:el.style.getPropertyValue('overflow'),priority:el.style.getPropertyPriority('overflow')}));
+  document.documentElement.style.overflow='hidden';
+  document.body.style.overflow='hidden';
 }
 function unlockOverlayScroll() {
-  if (overlayBodyOverflow === undefined) return;
-  if (overlayBodyOverflow.value) document.body.style.setProperty('overflow',overlayBodyOverflow.value,overlayBodyOverflow.priority);
-  else document.body.style.removeProperty('overflow');
-  overlayBodyOverflow=undefined;
+  if (overlayOverflow === undefined) return;
+  [document.documentElement,document.body].forEach((el,i)=>{
+    const previous=overlayOverflow[i];
+    if (previous.value) el.style.setProperty('overflow',previous.value,previous.priority);
+    else el.style.removeProperty('overflow');
+  });
+  overlayOverflow=undefined;
 }
 function sheetFocusIn() {
   syncSheetViewport(); clearTimeout(sheetFocusTimer);
@@ -363,6 +367,9 @@ function hideOverlay() { detachSheetViewport(); overlay.hidden=true; unlockOverl
 function sheet(html, structured=false) {
   detachSheetViewport(); cleanupPantry(); lockOverlayScroll(); overlay.hidden=false;
   overlay.innerHTML=`<div class="backdrop"><div class="sheet${structured?'':' sheet-legacy'}" role="dialog" aria-modal="true"><div class="sheet-handle" aria-hidden="true"></div>${html}</div></div>`;
+  overlay.querySelector('.backdrop').addEventListener('touchmove',event=>{
+    if (!event.target.closest('.sheet-body')) event.preventDefault();
+  },{passive:false});
   syncSheetViewport();
   window.addEventListener('resize',syncSheetViewport);
   if (window.visualViewport) { window.visualViewport.addEventListener('resize',syncSheetViewport); window.visualViewport.addEventListener('scroll',syncSheetViewport); }

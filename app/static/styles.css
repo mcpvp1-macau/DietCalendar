@@ -131,7 +131,7 @@ html,body{overflow-x:clip}
 .day-head{position:sticky;top:0;z-index:4;background:var(--bg);padding:8px 0 6px;margin:-8px 0 0}
 .day-head.stuck{box-shadow:0 1px 0 var(--line)}
 
-.backdrop{overscroll-behavior:none}
+.backdrop{overscroll-behavior:none;touch-action:none}
 .sheet{display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:contain;touch-action:manipulation;flex:0 0 auto;max-height:100%;padding:20px 0 0}
 .sheet-legacy{display:block;overflow:auto;overscroll-behavior:auto;max-height:100%;padding:20px 20px calc(20px + env(safe-area-inset-bottom))}
 .sheet-handle,.sheet-head,.sheet-search,.sheet-save{flex:none}
@@ -139,7 +139,7 @@ html,body{overflow-x:clip}
 .sheet-search{flex:none;padding:8px 20px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--surface)}
 .sheet-search .search{margin:0}
 .sheet-search,.sheet-search input{flex:none;position:relative;z-index:2;background:var(--surface)}
-.sheet-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;position:relative;z-index:1;padding:0 20px calc(20px + env(safe-area-inset-bottom))}
+.sheet-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;position:relative;z-index:1;padding:0 20px calc(20px + env(safe-area-inset-bottom))}
 .sheet-body .meal-pantry-results,.sheet-body #food-results{max-height:none;overflow:visible}
 .sheet-save{margin:12px 20px calc(20px + env(safe-area-inset-bottom))}
 
