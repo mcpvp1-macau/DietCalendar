@@ -68,6 +68,8 @@ def main():
         keys = conn.execute('SELECT photo_key,thumb_key FROM meals WHERE deleted_at IS NULL').fetchall()
         keys += conn.execute('SELECT p.photo_key,p.thumb_key FROM meal_photos p JOIN meals m ON m.id=p.meal_id WHERE m.deleted_at IS NULL AND p.deleted_at IS NULL').fetchall()
         keys += conn.execute('SELECT photo_key FROM pantry WHERE photo_key IS NOT NULL').fetchall()
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pantry_photos'").fetchone():
+            keys += conn.execute('SELECT photo_key FROM pantry_photos').fetchall()
         active = {family(k) for row in keys for k in row if k}
         candidates = []
         if root.exists():

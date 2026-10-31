@@ -22,7 +22,7 @@ def _db_path() -> Path:
 
 
 DB_PATH = _db_path()
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS foods (
@@ -208,6 +208,15 @@ def init_db() -> None:
                 conn.execute("ALTER TABLE items ADD COLUMN rough_match_food_id INTEGER")
             if "rough_match_name" not in item_columns:
                 conn.execute("ALTER TABLE items ADD COLUMN rough_match_name TEXT")
+            conn.execute("""CREATE TABLE IF NOT EXISTS pantry_photos (
+                id INTEGER PRIMARY KEY, pantry_id INTEGER NOT NULL REFERENCES pantry(id) ON DELETE CASCADE,
+                photo_key TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('label','product')),
+                position INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')))""")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_pantry_photos_pantry ON pantry_photos(pantry_id, kind, position)")
+            if conn.execute("PRAGMA user_version").fetchone()[0] < 17:
+                conn.execute("""INSERT INTO pantry_photos (pantry_id, photo_key, kind, position)
+                    SELECT id, photo_key, 'label', 0 FROM pantry WHERE photo_key IS NOT NULL AND photo_key != ''
+                    AND NOT EXISTS (SELECT 1 FROM pantry_photos WHERE pantry_id=pantry.id)""")
             if conn.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
                 conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             added, updated, deleted, retired = load_seed_foods(conn)
