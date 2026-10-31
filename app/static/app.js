@@ -164,7 +164,6 @@ function disposePicker() {
   activePicker=null;
   clearTimeout(p.timer);
   window.removeEventListener('focus',p.onFocus);
-  document.removeEventListener('visibilitychange',p.onVisibility);
   p.input.removeEventListener('cancel',disposePicker);
   p.input.remove();
 }
@@ -174,15 +173,13 @@ function pickFile({accept='image/*', id='file-input', onPick, multiple=false}) {
   input.type='file'; input.accept=accept; input.id=id; input.multiple=multiple;
   Object.assign(input.style,{position:'fixed',left:'-9999px',top:'0',width:'1px',height:'1px',opacity:'0'});
   input.setAttribute('aria-hidden','true');
-  const p={input,timer:0,onFocus:null,onVisibility:null};
+  const p={input,timer:0,onFocus:null};
   const finish=file=>{disposePicker(); if(file)onPick?.(file);};
   input.addEventListener('change',()=>finish(multiple ? Array.from(input.files || []) : input.files && input.files[0]));
   input.addEventListener('cancel',disposePicker);
-  p.onFocus=()=>setTimeout(()=>{if(activePicker===p && (!input.files || !input.files.length))disposePicker();},400);
-  p.onVisibility=()=>{if(!document.hidden)setTimeout(()=>{if(activePicker===p && (!input.files || !input.files.length))disposePicker();},800);};
+  p.onFocus=()=>{clearTimeout(p.timer); p.timer=setTimeout(()=>{if(document.visibilityState==='visible' && activePicker===p && (!input.files || !input.files.length))disposePicker();},300000);};
   p.timer=setTimeout(()=>{if(activePicker===p)disposePicker();},300000);
   window.addEventListener('focus',p.onFocus);
-  document.addEventListener('visibilitychange',p.onVisibility);
   document.body.appendChild(input);
   activePicker=p;
   input.click();
@@ -332,18 +329,21 @@ async function saveMethod(mealId, oilMode, notice) {
 }
 function syncSheetViewport() {
   if (!overlay || overlay.hidden) return;
-  const vv=window.visualViewport, backdrop=overlay.querySelector('.backdrop');
-  if (!vv || !backdrop) return;
-  backdrop.style.top=vv.offsetTop+'px'; backdrop.style.height=vv.height+'px';
+  const vv=window.visualViewport;
+  const vh=Math.min(window.innerHeight,vv ? vv.height : Infinity);
+  const top=vv ? Math.max(0,Math.min(vv.offsetTop,window.innerHeight-vh)) : 0;
+  const backdrop=overlay.querySelector('.backdrop');
+  if (!backdrop) return;
+  backdrop.style.top=top+'px'; backdrop.style.height=vh+'px';
 }
 let sheetFocusTimer;
-function sheetFocusIn(event) {
-  if (!event.target.matches('input, textarea, select')) return;
+function sheetFocusIn() {
   syncSheetViewport(); clearTimeout(sheetFocusTimer);
   sheetFocusTimer=setTimeout(syncSheetViewport,120);
 }
 function detachSheetViewport() {
   const vv=window.visualViewport, backdrop=overlay.querySelector('.backdrop');
+  window.removeEventListener('resize',syncSheetViewport);
   if (vv) { vv.removeEventListener('resize',syncSheetViewport); vv.removeEventListener('scroll',syncSheetViewport); }
   overlay.removeEventListener('focusin',sheetFocusIn); clearTimeout(sheetFocusTimer);
   if (backdrop) { backdrop.style.top=''; backdrop.style.height=''; }
@@ -353,6 +353,7 @@ function sheet(html, structured=false) {
   detachSheetViewport(); cleanupPantry(); overlay.hidden=false;
   overlay.innerHTML=`<div class="backdrop"><div class="sheet${structured?'':' sheet-legacy'}" role="dialog" aria-modal="true"><div class="sheet-handle" aria-hidden="true"></div>${html}</div></div>`;
   syncSheetViewport();
+  window.addEventListener('resize',syncSheetViewport);
   if (window.visualViewport) { window.visualViewport.addEventListener('resize',syncSheetViewport); window.visualViewport.addEventListener('scroll',syncSheetViewport); }
   overlay.addEventListener('focusin',sheetFocusIn);
 }
@@ -735,7 +736,7 @@ document.addEventListener('click', event=>{
   if(action==='clear-imports-confirm') { run(async()=>{button.disabled=true; try {const result=await api('/api/imports',{method:'DELETE'}); await settings(); showNotice(`已清除 ${Number(result?.cleared)||0} 条导入记录（数据保留）`);} finally {if(button.isConnected)button.disabled=false;}}); return; }
   if(action==='expenditure-delete'||action==='weight-delete') { const type=action==='expenditure-delete'?'expenditure':'weight', date=state.date; run(async()=>{await api(`/api/${type}/${date}`,{method:'DELETE'});hideOverlay();await dayPage();showNotice('已删除');}); return; }
   if(action==='add-meal') sheet('<div class="sheet-head"><h2>添加一餐</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><button class="action-row" data-action="photo">添加照片（可多选）</button><button class="action-row" data-action="pantry-picker">从储藏库添加</button><button class="action-row" data-action="custom-food">自定义食物</button>');
-  else if(action==='photo') { hideOverlay(); choosePhotos(); }
+  else if(action==='photo') choosePhotos();
   else if(action==='photo-add-more') choosePhotos(true);
   else if(action==='photo-submit') run(()=>submitPhotos(button));
   else if(action==='photo-cancel') photoUpload?.xhr?.abort();

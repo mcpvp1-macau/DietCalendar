@@ -131,10 +131,14 @@ html,body{overflow-x:clip}
 .day-head{position:sticky;top:0;z-index:4;background:var(--bg);padding:8px 0 6px;margin:-8px 0 0}
 .day-head.stuck{box-shadow:0 1px 0 var(--line)}
 
-.sheet{display:flex;flex-direction:column;overflow:hidden}
-.sheet-legacy{display:block;overflow:auto}
+.backdrop{overscroll-behavior:none}
+.sheet{display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:contain;touch-action:manipulation;max-height:min(100%, calc(100dvh - 24px));padding:20px 0 0}
+.sheet-legacy{display:block;overflow:auto;max-height:100%;padding:20px 20px calc(20px + env(safe-area-inset-bottom))}
 .sheet-handle,.sheet-head,.sheet-search,.sheet-save{flex:none}
-.sheet-search{padding:0 0 8px}
-.sheet-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
-.sheet-body .meal-pantry-results{max-height:none;overflow:visible}
-.sheet-save{margin-top:12px}
+.sheet:not(.sheet-legacy)>.sheet-head{padding:0 20px}
+.sheet-search{padding:0 20px 8px}
+.sheet-search,.sheet-search input{flex:none;position:relative;z-index:2;background:var(--surface)}
+.sheet-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;position:relative;z-index:1;padding:0 20px calc(20px + env(safe-area-inset-bottom))}
+.sheet-body .meal-pantry-results,.sheet-body #food-results{max-height:none;overflow:visible}
+.sheet-save{margin:12px 20px calc(20px + env(safe-area-inset-bottom))}
+.sheet:not(.sheet-legacy)>[data-action="create-food"]{flex:none;margin:0 20px calc(20px + env(safe-area-inset-bottom))}
