@@ -79,15 +79,22 @@ def _number(value: Any, default: float = 0.0) -> float:
 
 
 def _meal_items(conn: Any, meal_id: int) -> list[Any]:
+    has_pantry_column = any(row[1] == "pantry_id" for row in conn.execute("PRAGMA table_info(items)"))
+    pantry_source = "COALESCE(items.pantry_id, pantry.id)" if has_pantry_column else "pantry.id"
+    pantry_prefix = "substr(items.name_raw, 1, length('__pantry__:' || pantry.id || ':')) = '__pantry__:' || pantry.id || ':'"
+    pantry_join = (
+        f"items.pantry_id = pantry.id OR (items.pantry_id IS NULL AND {pantry_prefix})"
+        if has_pantry_column else pantry_prefix
+    )
     return conn.execute(
-        """SELECT items.*, COALESCE(foods.category, pantry.category, '') AS category,
-                  pantry.photo_key AS pantry_photo_key, pantry.id AS pantry_id,
+        f"""SELECT items.*, COALESCE(foods.category, pantry.category, '') AS category,
+                  pantry.photo_key AS pantry_photo_key, {pantry_source} AS resolved_pantry_id,
                   CASE WHEN foods.id IS NOT NULL THEN foods.kcal100 ELSE pantry.kcal100 END AS basis_kcal,
                   CASE WHEN foods.id IS NOT NULL THEN foods.protein100 ELSE pantry.protein100 END AS basis_protein,
                   CASE WHEN foods.id IS NOT NULL THEN foods.fat100 ELSE pantry.fat100 END AS basis_fat,
                   CASE WHEN foods.id IS NOT NULL THEN foods.carb100 ELSE pantry.carb100 END AS basis_carb
            FROM items LEFT JOIN foods ON foods.id=items.food_id
-           LEFT JOIN pantry ON substr(items.name_raw, 1, length('__pantry__:' || pantry.id || ':')) = '__pantry__:' || pantry.id || ':'
+           LEFT JOIN pantry ON {pantry_join}
            WHERE items.meal_id=? ORDER BY items.id""",
         (meal_id,),
     ).fetchall()
@@ -106,7 +113,12 @@ def _meal_dict(conn: Any, row: Any, item_rows: list[Any]) -> dict[str, Any]:
             item.get("source_photo_id") is not None and len(sources.get(item["name_norm"], ())) > 1
         )
         basis = {key: item.pop("basis_" + key) for key in ("kcal", "protein", "fat", "carb")}
-        item["hasPer100"] = basis["kcal"] is not None
+        pantry_match = re.match(r"^__pantry__:(\d+):", item["name_raw"] or "")
+        pantry_id = item.pop("resolved_pantry_id")
+        if pantry_id is None and pantry_match:
+            pantry_id = int(pantry_match.group(1))
+        item["pantry_id"] = pantry_id
+        item["hasPer100"] = bool(item.get("food_id") is not None or pantry_id is not None)
         item["per100"] = {k: _number(v) for k, v in basis.items()} if item["hasPer100"] else None
         photo_key = item.pop("pantry_photo_key", None)
         item["thumb_url"] = "/api/media/" + str(photo_key).lstrip("/") if photo_key else None

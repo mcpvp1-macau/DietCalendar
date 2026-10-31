@@ -294,7 +294,7 @@ async function dayPage() {
   updateStickyHeads();
   const hint=view.querySelector('#drop-hint'); if(hint) hint.hidden=window.innerWidth<=640;
 }
-function normalizeItem(i) { const grams=Number(i.grams)||0; return {...i,hasPer100:i.hasPer100 ?? (i.manual && !i.food_id && !i.pantry_id ? false : undefined),is_oil:!!i.is_oil,grams,baseGrams:grams,baseKcal:Number(i.kcal)||0,baseProtein:Number(i.protein)||0,baseFat:Number(i.fat)||0,baseCarb:Number(i.carb)||0}; }
+function normalizeItem(i) { const grams=Number(i.grams)||0; return {...i,hasPer100:i.hasPer100 === true,is_oil:!!i.is_oil,grams,baseGrams:grams,baseKcal:Number(i.kcal)||0,baseProtein:Number(i.protein)||0,baseFat:Number(i.fat)||0,baseCarb:Number(i.carb)||0}; }
 async function openMeal(id) { setPage('meal'); loading(); view.classList.add('meal-entry'); setTimeout(()=>view.classList.remove('meal-entry'),260); state.pollCount=0; state.lastMealSig=null; state.meal=null; state.mealId=String(id); state.pendingSince=null; await loadMeal(id); }
 async function loadMeal(id) {
   const meal=await api(`/api/meals/${encodeURIComponent(id)}`); if(state.page!=='meal'||state.mealId!==String(id))return;
@@ -306,7 +306,7 @@ async function loadMeal(id) {
   state.lastMealSig=sig; state.meal=meal; state.items=(meal.items||[]).map(normalizeItem);
   renderMeal();
 }
-function itemValues(i) { const g=Number(i.grams)||0; if(i.hasPer100 && i.per100) return Object.fromEntries(['kcal','protein','fat','carb'].map(k=>[k,(Number(i.per100[k])||0)*g/100])); const scale=i.hasPer100===false ? 1 : i.baseGrams ? g/i.baseGrams : 0; return {kcal:i.baseKcal*scale, protein:i.baseProtein*scale, fat:i.baseFat*scale, carb:i.baseCarb*scale}; }
+function itemValues(i) { const g=Number(i.grams)||0; if(i.hasPer100 && i.per100) return Object.fromEntries(['kcal','protein','fat','carb'].map(k=>[k,(Number(i.per100[k])||0)*g/100])); const scale=i.hasPer100 && i.baseGrams ? g/i.baseGrams : 1; return {kcal:i.baseKcal*scale, protein:i.baseProtein*scale, fat:i.baseFat*scale, carb:i.baseCarb*scale}; }
 function itemBadges(i) { if(i.is_oil && state.meal?.oil_mode==='manual') return ' <span class="oil-badge oil-badge-manual">手动</span>'; if(i.rough && !i.manual) return ' <span class="rough-badge">粗估</span>'; if(i.hasPer100===false && !i.rough) return ' <span class="oil-badge oil-badge-manual">手动</span>'; if(i.user_edited && i.hasPer100===true) return ' <span class="edited-badge">已改</span>'; if(i.matched && Number(i.confidence)<0.7) return ' <span class="oil-badge">低置信</span>'; return ''; }
 function totals() { return state.items.reduce((sum,i)=>{const v=itemValues(i);sum.kcal+=v.kcal;sum.protein+=v.protein;return sum;},{kcal:0,protein:0}); }
 function mealNutrition() {
