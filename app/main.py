@@ -2,6 +2,8 @@
 
 from contextlib import asynccontextmanager
 import hashlib
+import json
+import logging
 from pathlib import Path
 import time
 
@@ -31,6 +33,7 @@ from app.routers.stats import router as stats_router
 
 
 PUBLIC_PATHS = {"/healthz", "/login", "/logout", "/favicon.ico", "/sw.js"}
+logger = logging.getLogger("uvicorn.error")
 
 
 @asynccontextmanager
@@ -82,6 +85,12 @@ def create_app() -> FastAPI:
     async def healthz() -> dict[str, object]:
         # build 是服务端构建号；客户端显示其正在执行的 JS 中的构建号。
         return {"ok": True, "db": True, "model": settings.vision_model, "build": server_build()}
+
+    @application.post("/api/debug/geometry")
+    async def debug_geometry(request: Request) -> dict[str, bool]:
+        payload = await request.json()
+        logger.info("GEOM %s", json.dumps(payload))
+        return {"ok": True}
 
     @application.get("/login", response_class=HTMLResponse)
     async def login_form() -> str:

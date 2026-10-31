@@ -328,6 +328,22 @@ async function saveMethod(mealId, oilMode, notice) {
     if(error.message!=='请重新登录')showNotice('保存失败，请重试',()=>saveMethod(mealId, oilMode, notice));
   } finally { methodSaving=false; controls.forEach(el=>{if(el.isConnected)el.disabled=false;}); }
 }
+function reportGeometry(tag){
+  try{
+    const s=document.querySelector('.sheet'), sh=document.querySelector('.sheet-head'),
+          sr=document.querySelector('.sheet-search'), sb=document.querySelector('.sheet-body');
+    const r=e=>{ if(!e) return null; const b=e.getBoundingClientRect(); return [Math.round(b.top),Math.round(b.bottom),Math.round(b.height)]; };
+    const vv=window.visualViewport;
+    fetch('/api/debug/geometry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+      tag, build: typeof BUILD!=='undefined'?BUILD:null,
+      innerHeight: window.innerHeight, scrollY: Math.round(window.scrollY),
+      vv: vv? {h:Math.round(vv.height), top:Math.round(vv.offsetTop), scale:+vv.scale.toFixed(2)} : null,
+      sheet:r(s), head:r(sh), search:r(sr), body:r(sb),
+      bodyScroll: sb? [sb.scrollHeight, sb.clientHeight] : null,
+      visual: window.getComputedStyle(document.body).overflow
+    })}).catch(()=>{});
+  }catch(e){}
+}
 function syncSheetViewport() {
   if (!overlay || overlay.hidden) return;
   const vv=window.visualViewport;
@@ -355,19 +371,22 @@ function unlockOverlayScroll() {
 }
 function sheetFocusIn() {
   syncSheetViewport(); clearTimeout(sheetFocusTimer); clearTimeout(sheetFocusLateTimer);
+  reportGeometry('sheet-focusin');
   sheetFocusTimer=setTimeout(syncSheetViewport,120);
   sheetFocusLateTimer=setTimeout(syncSheetViewport,300);
 }
+function sheetViewportResize() { reportGeometry('vv-resize'); }
+function sheetViewportScroll() { reportGeometry('vv-scroll'); }
 function detachSheetViewport() {
   const vv=window.visualViewport, backdrop=overlay.querySelector('.backdrop');
   window.removeEventListener('resize',syncSheetViewport);
   window.removeEventListener('orientationchange',syncSheetViewport);
   sheetOpenTimers.forEach(clearTimeout); sheetOpenTimers=[];
-  if (vv) { vv.removeEventListener('resize',syncSheetViewport); vv.removeEventListener('scroll',syncSheetViewport); }
+  if (vv) { vv.removeEventListener('resize',syncSheetViewport); vv.removeEventListener('scroll',syncSheetViewport); vv.removeEventListener('resize',sheetViewportResize); vv.removeEventListener('scroll',sheetViewportScroll); }
   overlay.removeEventListener('focusin',sheetFocusIn); clearTimeout(sheetFocusTimer); clearTimeout(sheetFocusLateTimer);
   if (backdrop) { backdrop.style.top=''; backdrop.style.height=''; }
 }
-function hideOverlay() { detachSheetViewport(); overlay.hidden=true; unlockOverlayScroll(); }
+function hideOverlay() { if (!overlay.hidden && overlay.querySelector('.sheet')) reportGeometry('sheet-close'); detachSheetViewport(); overlay.hidden=true; unlockOverlayScroll(); }
 function sheet(html, structured=false) {
   const scrollY=window.scrollY;
   detachSheetViewport(); cleanupPantry(); lockOverlayScroll(); overlay.hidden=false;
@@ -376,14 +395,16 @@ function sheet(html, structured=false) {
     if (!event.target.closest('.sheet-body')) event.preventDefault();
   },{passive:false});
   syncSheetViewport();
+  reportGeometry('sheet-open');
   sheetOpenTimers=[0,80,300].map(delay=>setTimeout(()=>{
     if (overlay.hidden) return;
     if ((delay===0 || delay===300) && window.scrollY!==scrollY) window.scrollTo(0,scrollY);
     syncSheetViewport();
   },delay));
+  sheetOpenTimers.push(setTimeout(()=>reportGeometry('sheet-open+400'),400));
   window.addEventListener('resize',syncSheetViewport);
   window.addEventListener('orientationchange',syncSheetViewport);
-  if (window.visualViewport) { window.visualViewport.addEventListener('resize',syncSheetViewport); window.visualViewport.addEventListener('scroll',syncSheetViewport); }
+  if (window.visualViewport) { window.visualViewport.addEventListener('resize',syncSheetViewport); window.visualViewport.addEventListener('scroll',syncSheetViewport); window.visualViewport.addEventListener('resize',sheetViewportResize); window.visualViewport.addEventListener('scroll',sheetViewportScroll); }
   overlay.addEventListener('focusin',sheetFocusIn);
 }
 function mealTimeSheet() { sheet(`<div class="sheet-head"><h2>修改用餐时间</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><form id="meal-time-form" class="form-grid section"><label class="field wide">时间<input name="time" type="time" value="${esc(localTime(state.meal.eaten_at))}" required></label><button class="primary wide" type="submit">保存</button></form>`); }
