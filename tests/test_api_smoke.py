@@ -146,14 +146,16 @@ def test_manual_nutrition_and_food_recalculation(tmp_path, monkeypatch):
         item = {"food_id": food["id"], "name_raw": "手改米饭", "name_norm": "手改米饭", "grams": 200, "manual": True, "kcal": 333, "protein": 11}
         assert client.patch(url, json={"items": [item]}).status_code == 200
         meal = client.get(url).json()
-        assert meal["items"][0]["kcal"] == 333
-        assert meal["items"][0]["protein"] == 11
-        assert meal["items"][0]["fat"] == 0
+        assert meal["items"][0]["kcal"] == pytest.approx(food["kcal100"] * 2)
+        assert meal["items"][0]["protein"] == pytest.approx(food["protein100"] * 2)
+        assert meal["items"][0]["fat"] == pytest.approx(food["fat100"] * 2)
+        assert meal["items"][0]["hasPer100"] is True
+        assert meal["items"][0]["per100"]["kcal"] == food["kcal100"]
         assert meal["items"][0]["manual"] == 1
         assert meal["items"][0]["food_id"] == food["id"]
-        assert meal["est_kcal"] == 333
-        assert meal["est_kcal_low"] == pytest.approx(333 * 0.85)
-        assert meal["est_kcal_high"] == pytest.approx(333 * 1.15)
+        assert meal["est_kcal"] == pytest.approx(food["kcal100"] * 2)
+        assert meal["est_kcal_low"] == pytest.approx(food["kcal100"] * 2 * 0.85)
+        assert meal["est_kcal_high"] == pytest.approx(food["kcal100"] * 2 * 1.15)
         item["manual"] = False
         assert client.patch(url, json={"items": [item]}).status_code == 200
         meal = client.get(url).json()
@@ -181,3 +183,23 @@ def test_v2_database_migrates_manual_column(tmp_path, monkeypatch):
         assert conn.execute("PRAGMA user_version").fetchone()[0] == 13
     finally:
         conn.close()
+
+
+def test_pantry_and_unlinked_manual_nutrition(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, 'DB_PATH', tmp_path / 'dietcal.db')
+    monkeypatch.setattr(settings, 'app_secret', 'test-app-secret')
+    monkeypatch.setattr(settings, 'passcode', '2580')
+    with TestClient(app) as client:
+        client.post('/login', data={'passcode': '2580'})
+        conn = db.connect()
+        with conn:
+            pantry_id = conn.execute("INSERT INTO pantry(name,kcal100,protein100,fat100,carb100) VALUES ('测试',120,10,2,15)").lastrowid
+            meal_id = conn.execute("INSERT INTO meals(eaten_at,slot,status,oil_mode) VALUES ('2026-01-01T12:00:00','lunch','ready','off')").lastrowid
+        conn.close()
+        url = f'/api/meals/{meal_id}'
+        items = [dict(pantry_id=pantry_id, name_raw='自定义名称', grams=200, manual=True, kcal=1), dict(name_raw='手填', grams=200, manual=True, kcal=70, protein=3)]
+        result = client.patch(url, json={'items': items}).json()['items']
+        assert result[0]['hasPer100'] and result[0]['kcal'] == 240 and result[0]['protein'] == 20
+        assert result[0]['pantry_id'] == pantry_id and result[0]['name_raw'] == '自定义名称'
+        assert result[1]['hasPer100'] is False and result[1]['kcal'] == 70
+        assert client.get(url).json()['items'] == result

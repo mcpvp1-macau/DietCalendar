@@ -93,14 +93,15 @@ def test_batch_duplicate_edit_delete_and_retry(setup):
     assert not storage.raw_path(archive_key).exists()
     assert all(i["possible_duplicate"] and i["source_photo_id"] for i in meal["items"])
     item = meal["items"][0]
+    expected_kcal = item["per100"]["kcal"] * item["grams"] / 100
     item.update(manual=True, kcal=777)
     meal = client.patch(url, json={"items": meal["items"]}).json()
-    assert meal["items"][0]["kcal"] == 777
+    assert meal["items"][0]["kcal"] == pytest.approx(expected_kcal)
     client.patch(f"{url}/photos/{photos[0]['id']}", json={"role": "archive"})
-    assert client.get(url).json()["items"][0]["kcal"] == 777
+    assert client.get(url).json()["items"][0]["kcal"] == pytest.approx(expected_kcal)
     upload(client, data, ["recognize"], url + "/photos")
     meal = client.get(url).json()
-    assert meal["items"][0]["kcal"] == 777 and len(meal["items"]) == 3
+    assert meal["items"][0]["kcal"] == pytest.approx(expected_kcal) and len(meal["items"]) == 3
     key = photos[1]["photo_url"].removeprefix("/api/media/")
     assert client.delete(f"{url}/photos/{photos[1]['id']}").json() == {"deleted": True, "items_removed": 1, "files_removed": 4}
     assert client.delete(f"{url}/photos/{photos[1]['id']}").status_code == 404

@@ -44,6 +44,8 @@ class ItemOut(ItemIn):
     category: str = ""
     thumb_url: str | None = None
     possible_duplicate: bool = False
+    per100: dict[str, float] | None = None
+    hasPer100: bool = False
 
 
 class PhotoOut(BaseModel):

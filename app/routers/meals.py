@@ -81,7 +81,11 @@ def _number(value: Any, default: float = 0.0) -> float:
 def _meal_items(conn: Any, meal_id: int) -> list[Any]:
     return conn.execute(
         """SELECT items.*, COALESCE(foods.category, pantry.category, '') AS category,
-                  pantry.photo_key AS pantry_photo_key, pantry.id AS pantry_id
+                  pantry.photo_key AS pantry_photo_key, pantry.id AS pantry_id,
+                  CASE WHEN foods.id IS NOT NULL THEN foods.kcal100 ELSE pantry.kcal100 END AS basis_kcal,
+                  CASE WHEN foods.id IS NOT NULL THEN foods.protein100 ELSE pantry.protein100 END AS basis_protein,
+                  CASE WHEN foods.id IS NOT NULL THEN foods.fat100 ELSE pantry.fat100 END AS basis_fat,
+                  CASE WHEN foods.id IS NOT NULL THEN foods.carb100 ELSE pantry.carb100 END AS basis_carb
            FROM items LEFT JOIN foods ON foods.id=items.food_id
            LEFT JOIN pantry ON substr(items.name_raw, 1, length('__pantry__:' || pantry.id || ':')) = '__pantry__:' || pantry.id || ':'
            WHERE items.meal_id=? ORDER BY items.id""",
@@ -101,6 +105,9 @@ def _meal_dict(conn: Any, row: Any, item_rows: list[Any]) -> dict[str, Any]:
         item["possible_duplicate"] = (
             item.get("source_photo_id") is not None and len(sources.get(item["name_norm"], ())) > 1
         )
+        basis = {key: item.pop("basis_" + key) for key in ("kcal", "protein", "fat", "carb")}
+        item["hasPer100"] = basis["kcal"] is not None
+        item["per100"] = {k: _number(v) for k, v in basis.items()} if item["hasPer100"] else None
         photo_key = item.pop("pantry_photo_key", None)
         item["thumb_url"] = "/api/media/" + str(photo_key).lstrip("/") if photo_key else None
         if re.match(r"^__pantry__:\d+:", item["name_raw"]):
@@ -919,6 +926,10 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
             for item in sources:
                 raw = item if isinstance(item, dict) else item.model_dump()
                 if is_oil(raw):
+                    if raw.get("food_id") is not None:
+                        basis = conn.execute("SELECT * FROM foods WHERE id=?", (raw["food_id"],)).fetchone()
+                        if basis is not None:
+                            raw = {**raw, **{k: _number(raw.get("grams")) * _number(basis[k + "100"]) / 100 for k in ("kcal", "protein", "fat", "carb")}}
                     if oil_mode == "manual":
                         replacement.append(
                             {
@@ -956,33 +967,27 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                     else None
                 )
                 grams = _number(raw.get("grams"))
-                if raw.get("manual"):
-                    name_raw = str(raw.get("name_raw") or raw.get("name") or "未命名")
-                    name_norm = str(raw.get("name_norm") or name_raw)
-                    kcal = _number(raw.get("kcal"))
-                    protein = _number(raw.get("protein"))
-                    fat = _number(raw.get("fat"))
-                    carb = _number(raw.get("carb"))
-                elif food is not None:
-                    name_raw = str(raw.get("name_raw") or raw.get("name") or food["name"])
+                pantry_id = raw.get("pantry_id")
+                if pantry_id is None:
+                    match = re.match(r"^__pantry__:(\d+):", raw.get("name_raw") or "")
+                    pantry_id = int(match.group(1)) if match else None
+                pantry = conn.execute("SELECT * FROM pantry WHERE id=?", (pantry_id,)).fetchone() if pantry_id else None
+                basis = food or pantry
+                name_raw = str(raw.get("name_raw") or raw.get("name") or (basis["name"] if basis else "未命名"))
+                if re.match(r"^__pantry__:\d+:", name_raw):
+                    name_raw = name_raw.split(":", 2)[2]
+                name_norm = str(raw.get("name_norm") or name_raw)
+                if food is not None and not raw.get("manual"):
                     name_norm = food["name"]
-                    kcal = grams * _number(food["kcal100"]) / 100
-                    protein = grams * _number(food["protein100"]) / 100
-                    fat = grams * _number(food["fat100"]) / 100
-                    carb = grams * _number(food["carb100"]) / 100
+                if basis is not None:
+                    kcal, protein, fat, carb = (grams * _number(basis[k + "100"]) / 100 for k in ("kcal", "protein", "fat", "carb"))
                 else:
-                    food_id = None
-                    name_raw = str(raw.get("name_raw") or raw.get("name") or "未命名")
-                    name_norm = str(raw.get("name_norm") or name_raw)
-                    kcal = _number(raw.get("kcal"))
-                    protein = _number(raw.get("protein"))
-                    fat = _number(raw.get("fat"))
-                    carb = _number(raw.get("carb"))
+                    kcal, protein, fat, carb = (_number(raw.get(k)) for k in ("kcal", "protein", "fat", "carb"))
                 replacement.append(
                     {
                         "food_id": food_id,
-                        "name_raw": f"__pantry__:{raw['pantry_id']}:{name_norm}"
-                        if raw.get("pantry_id") and raw.get("manual")
+                        "name_raw": f"__pantry__:{pantry_id}:{name_raw}"
+                        if pantry_id
                         else name_raw,
                         "name_norm": name_norm,
                         "grams": grams,
