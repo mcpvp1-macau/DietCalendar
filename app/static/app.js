@@ -347,11 +347,11 @@ function reportGeometry(tag){
     })}).catch(()=>{});
   }catch(e){}
 }
-let lastSheetH='', lastSheetT='';
+let lastSheetH='', lastSheetT='', lockedScrollY=null;
 function sheetViewportValues() {
   const vv=window.visualViewport;
   const vh=Math.round(Math.min(window.innerHeight,vv ? vv.height : Infinity));
-  const top=vv ? Math.round(Math.max(0,vv.offsetTop)) : 0;
+  const top=lockedScrollY ?? 0;
   return [vh+'px',`translateY(${top}px)`];
 }
 function syncSheetViewport() {
@@ -395,21 +395,32 @@ function sheetFocusIn(event) {
   sheetFocusTimers=[0,300].map(delay=>setTimeout(syncSheetViewport,delay));
 }
 function syncSheetViewportOnce(event) { syncSheetViewport(); reportGeometry(event.type==='resize'?'vv-resize':'vv-scroll'); }
+function keepPageFrozen(event) {
+  if (!dialogEl.open || lockedScrollY===null) return;
+  if (Math.abs(window.scrollY-lockedScrollY)>1) window.scrollTo(0,lockedScrollY);
+  syncSheetViewport();
+  if (event?.currentTarget===window.visualViewport) reportGeometry('vv-scroll');
+}
 function detachSheetViewport() {
   const vv=window.visualViewport;
   window.removeEventListener('resize',syncSheetViewport);
-  window.removeEventListener('scroll',syncSheetViewport);
+  window.removeEventListener('scroll',keepPageFrozen);
   window.removeEventListener('orientationchange',syncSheetViewport);
   sheetOpenTimers.forEach(clearTimeout); sheetOpenTimers=[];
-  if (vv) { vv.removeEventListener('resize',syncSheetViewportOnce); vv.removeEventListener('scroll',syncSheetViewportOnce); }
+  if (vv) { vv.removeEventListener('resize',syncSheetViewportOnce); vv.removeEventListener('scroll',keepPageFrozen); }
   overlay.removeEventListener('pointerdown',sheetPointerDown); cancelAnimationFrame(sheetFocusFrame); sheetPointerFocus=null;
   overlay.removeEventListener('focusin',sheetFocusIn); sheetFocusTimers.forEach(clearTimeout); sheetFocusTimers=[];
   dialogEl.style.height='';
   dialogEl.style.transform='';
   lastSheetH=''; lastSheetT='';
 }
-function hideOverlay() { if (dialogEl.open && overlay.querySelector('.sheet')) reportGeometry('sheet-close'); detachSheetViewport(); if (dialogEl.open) dialogEl.close(); }
+function releaseSheetScroll() {
+  const top=lockedScrollY; lockedScrollY=null;
+  if (top!==null) window.scrollTo(0,top);
+}
+function hideOverlay() { if (dialogEl.open && overlay.querySelector('.sheet')) reportGeometry('sheet-close'); detachSheetViewport(); if (dialogEl.open) dialogEl.close(); releaseSheetScroll(); }
 function sheet(html, structured=false) {
+  if (lockedScrollY===null) lockedScrollY=window.scrollY;
   detachSheetViewport(); cleanupPantry();
   overlay.innerHTML=`<div class="backdrop"><div class="sheet${structured?'':' sheet-legacy'}" role="dialog" aria-modal="true"><div class="sheet-handle" aria-hidden="true"></div>${html}</div></div>`;
   if (!dialogEl.open) dialogEl.showModal();
@@ -424,9 +435,9 @@ function sheet(html, structured=false) {
   },delay));
   sheetOpenTimers.push(setTimeout(()=>reportGeometry('sheet-open+400'),400));
   window.addEventListener('resize',syncSheetViewport);
-  window.addEventListener('scroll',syncSheetViewport);
+  window.addEventListener('scroll',keepPageFrozen,{passive:true});
   window.addEventListener('orientationchange',syncSheetViewport);
-  if (window.visualViewport) { window.visualViewport.addEventListener('resize',syncSheetViewportOnce); window.visualViewport.addEventListener('scroll',syncSheetViewportOnce); }
+  if (window.visualViewport) { window.visualViewport.addEventListener('resize',syncSheetViewportOnce); window.visualViewport.addEventListener('scroll',keepPageFrozen,{passive:true}); }
   overlay.addEventListener('pointerdown',sheetPointerDown,{passive:true});
   overlay.addEventListener('focusin',sheetFocusIn);
 }
@@ -475,7 +486,7 @@ function chooseMealPantry(f) {
 }
 async function searchFoods(q, seq) { const data=await api(`/api/foods/search?q=${encodeURIComponent(q)}&limit=20`); if(seq!==state.searchSeq||!dialogEl.open||!overlay.querySelector('#food-results'))return; const results=overlay.querySelector('#food-results'); results.innerHTML=(data.items||[]).map((f,i)=>`<button class="food-result" data-food-index="${i}"><strong>${esc(f.name)}</strong><small>${esc(f.category || '未分类')} · ${kcal(f.kcal100)} kcal/100g · 默认 ${kcal(f.default_g)} g<br>按 100 g 数据换算</small></button>`).join('') || '没有找到食物'; results.foods=data.items||[]; }
 async function chooseFood(f) { if(f.fat100==null || f.carb100==null) f={...f,...await api(`/api/foods/${encodeURIComponent(f.id)}/nutrition`)}; const old=state.replace===null?null:state.items[state.replace], grams=old ? Number(old.grams)||0 : Number(f.default_g)||100; const item=normalizeItem({name_raw:f.name,name_norm:f.name,food_id:f.id,category:f.category || '',grams,method:old?.method || '其他',kcal:(Number(f.kcal100)||0)*grams/100,protein:(Number(f.protein100)||0)*grams/100,fat:(Number(f.fat100)||0)*grams/100,carb:(Number(f.carb100)||0)*grams/100,confidence:1,manual:false,rough:false,matched:true}); if(state.replace===null)state.items.push(item);else state.items[state.replace]=item; hideOverlay(); renderMeal(); }
-function createFoodForm() { sheet(`<div class="sheet-head"><h2>自建食物</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><form id="food-form" class="form-grid section"><label class="field wide">名称<input name="name" required></label><label class="field wide">分类<input name="category" required></label>${[['kcal100','热量 kcal / 100g'],['protein100','蛋白 g / 100g'],['fat100','脂肪 g / 100g'],['carb100','碳水 g / 100g']].map(([n,l])=>`<label class="field">${l}<input name="${n}" type="number" min="0" step="any" required></label>`).join('')}<button class="primary wide" type="submit">保存并加入</button></form>`); }
+function createFoodForm() { sheet(`<div class="sheet-head"><h2>自建食物</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><div class="sheet-body"><form id="food-form" class="form-grid section"><label class="field wide">名称<input name="name" required></label><label class="field wide">分类<input name="category" required></label>${[['kcal100','热量 kcal / 100g'],['protein100','蛋白 g / 100g'],['fat100','脂肪 g / 100g'],['carb100','碳水 g / 100g']].map(([n,l])=>`<label class="field">${l}<input name="${n}" type="number" min="0" step="any" required></label>`).join('')}</form></div><button class="primary sheet-save" type="submit" form="food-form">保存并加入</button>`, true); }
 async function stats() {
   setPage('stats'); loading(); const period=state.period, end=new Date(), start=new Date(end.getFullYear(),end.getMonth(),end.getDate()-(period-1)); const data=await api(`/api/stats?from=${dateKey(start)}&to=${dateKey(end)}`); if(state.page!=='stats'||state.period!==period)return;
   const series=data.series||[], width=480,height=160, left=32,right=8,top=12,bottom=25, max=Math.max(1,Number(data.target_kcal)||0,...series.map(d=>Number(d.kcal)||0))*1.1, plotH=height-top-bottom, plotW=width-left-right, step=plotW/Math.max(1,series.length), y=n=>top+plotH-(Number(n)||0)/max*plotH;
@@ -770,7 +781,7 @@ function photoActionSheet(index) {
 }
 function showPhotoViewer(index) {
   const photos=state.meal.photos; if(!photos[index])return;
-  detachSheetViewport(); overlay.innerHTML=`<div class="photo-viewer" data-viewer-close><div class="photo-viewer-strip">${photos.map(p=>image(p.view_url||p.photo_url,'viewer-image')).join('')}</div><button class="photo-viewer-close" data-action="close-sheet" aria-label="关闭">×</button></div>`;
+  detachSheetViewport(); releaseSheetScroll(); overlay.innerHTML=`<div class="photo-viewer" data-viewer-close><div class="photo-viewer-strip">${photos.map(p=>image(p.view_url||p.photo_url,'viewer-image')).join('')}</div><button class="photo-viewer-close" data-action="close-sheet" aria-label="关闭">×</button></div>`;
   if (!dialogEl.open) dialogEl.showModal();
   const strip=overlay.querySelector('.photo-viewer-strip'); setTimeout(()=>{strip.scrollLeft=index*strip.clientWidth;},0);
 }
