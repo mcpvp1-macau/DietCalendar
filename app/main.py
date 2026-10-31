@@ -114,6 +114,7 @@ def create_app() -> FastAPI:
     application.include_router(export_router)
 
     static_dir = Path(__file__).parent / "static"
+    @application.api_route("/static/sw.js", methods=["GET", "HEAD"])
     @application.api_route("/sw.js", methods=["GET", "HEAD"])
     async def service_worker() -> Response:
         digest = hashlib.sha256()
@@ -121,7 +122,11 @@ def create_app() -> FastAPI:
             digest.update((static_dir / name).read_bytes())
         script = (static_dir / "sw.js").read_text(encoding="utf-8")
         script = script.replace("__CACHE_VERSION__", digest.hexdigest()[:8])
-        return Response(script, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
+        return Response(script, media_type="application/javascript", headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Service-Worker-Allowed": "/",
+            "Pragma": "no-cache",
+        })
 
     application.mount("/static", StaticFiles(directory=static_dir), name="static")
     application.mount("/", StaticFiles(directory=static_dir, html=True), name="frontend")

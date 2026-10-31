@@ -847,31 +847,21 @@ view.addEventListener('touchend',event=>{const dx=event.changedTouches[0].client
 run(calendar).then(()=>setTimeout(()=>{if(!resultBar)restoreResult();},0));
 
 if ('serviceWorker' in navigator) {
-  let refreshing = false;
-  const showServiceWorkerUpdate = registration => {
-    if (document.querySelector('#sw-update-notice')) return;
-    const bar = document.createElement('div');
-    bar.id = 'sw-update-notice';
-    bar.className = 'notice';
-    bar.innerHTML = '<span>有新版本，点此刷新</span><button type="button">刷新</button>';
-    bar.querySelector('button').addEventListener('click', () => {
-      refreshing = true;
-      registration.waiting?.postMessage({type: 'SKIP_WAITING'});
-    });
-    document.body.appendChild(bar);
-  };
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (refreshing) window.location.reload();
+    if (sessionStorage.getItem('sw-controller-reloaded')) return;
+    sessionStorage.setItem('sw-controller-reloaded', '1');
+    window.location.reload();
   });
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').then(registration => {
-      if (registration.waiting) showServiceWorkerUpdate(registration);
+      registration.update().catch(() => {});
+      if (registration.waiting) registration.waiting.postMessage({type: 'SKIP_WAITING'});
       registration.addEventListener('updatefound', () => {
         const worker = registration.installing;
         if (!worker) return;
         worker.addEventListener('statechange', () => {
           if (worker.state === 'installed' && navigator.serviceWorker.controller) {
-            showServiceWorkerUpdate(registration);
+            worker.postMessage({type: 'SKIP_WAITING'});
           }
         });
       });
