@@ -436,26 +436,23 @@ function hideOverlay() {
   detachSheetViewport(true);
   document.activeElement?.blur();
   sheetMask.classList.remove('on');
-  dialogEl.classList.remove('opening');
+  dialogEl.classList.remove('open','opening');
   dialogEl.classList.add('closing');
   let finished=false, timer;
   const cleanup=()=>{
     clearTimeout(timer);
-    dialogEl.removeEventListener('transitionend', onEnd);
     sheetCloseCancel=null;
   };
   const done=()=>{
     if (finished) return;
     finished=true; cleanup();
-    dialogEl.classList.remove('closing');
+    dialogEl.classList.remove('open','opening','closing');
     dialogEl.style.transform=''; dialogEl.style.height='';
-    dialogEl.close(); dialogEl.style.display='';
+    if (dialogEl.open) dialogEl.close(); dialogEl.style.display='';
     overlay.innerHTML='';
     releaseSheetScroll();
   };
-  const onEnd=event=>{ if (event.target===panel && event.propertyName==='transform') done(); };
   sheetCloseCancel=()=>{ if (finished) return; finished=true; cleanup(); dialogEl.classList.remove('closing'); };
-  dialogEl.addEventListener('transitionend',onEnd);
   timer=setTimeout(done, reducedMotion()?0:240);
 }
 function sheet(html, structured=false) {
@@ -463,20 +460,20 @@ function sheet(html, structured=false) {
   if (lockedScrollY===null) lockedScrollY=window.scrollY;
   detachSheetViewport(); cleanupPantry();
   overlay.innerHTML=`<div class="backdrop"><div class="sheet${structured?'':' sheet-legacy'}" role="dialog" aria-modal="true"><div class="sheet-handle" aria-hidden="true"></div>${html}</div></div>`;
+  dialogEl.classList.remove('open','closing');
   dialogEl.classList.add('opening');
   if (!dialogEl.open) dialogEl.showModal();
   void overlay.querySelector('.sheet').offsetHeight;
   sheetMask.classList.add('on');
-  dialogEl.classList.remove('opening');
   overlay.querySelector('.backdrop').addEventListener('touchmove',event=>{
     if (!event.target.closest('.sheet-body')) event.preventDefault();
   },{passive:false});
   syncSheetViewport();
   reportGeometry('sheet-open');
-  sheetOpenTimers=sheetSyncDelays.map(delay=>setTimeout(()=>{
+  sheetOpenTimers=[setTimeout(()=>{ if (dialogEl.open) dialogEl.classList.add('open'); },20), ...sheetSyncDelays.map(delay=>setTimeout(()=>{
     if (!dialogEl.open) return;
     syncSheetViewport();
-  },delay));
+  },delay))];
   sheetOpenTimers.push(setTimeout(()=>reportGeometry('sheet-open+400'),400));
   window.addEventListener('resize',syncSheetViewport);
   window.addEventListener('scroll',keepPageFrozen,{passive:true});
