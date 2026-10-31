@@ -7,8 +7,6 @@ const dialogEl = document.createElement('dialog');
 dialogEl.className = 'sheet-dialog';
 document.body.appendChild(dialogEl);
 const overlay = dialogEl;
-const sheetMask = document.querySelector('#sheet-mask');
-sheetMask.addEventListener('click', closeSheet);
 const notice = document.querySelector('#notice');
 const slots = {breakfast:'早餐', lunch:'午餐', dinner:'晚餐', snack:'加餐'};
 // 与 app/routers/meals.py::_slot_for 保持一致
@@ -354,13 +352,15 @@ function sheetViewportValues() {
   const vv=window.visualViewport;
   const vh=Math.round(Math.min(window.innerHeight,vv ? vv.height : Infinity));
   const top=vv ? Math.max(0,vv.offsetTop) : 0;
-  return [vh+'px',`translateY(${top}px)`];
+  return [vh+'px',top+'px'];
 }
 function syncSheetViewport() {
   if (!dialogEl.open) return;
   const [h,t]=sheetViewportValues();
-  if (h!==lastSheetH) { dialogEl.style.height=h; lastSheetH=h; }
-  if (t!==lastSheetT) { dialogEl.style.transform=t; lastSheetT=t; }
+  const backdrop=dialogEl.querySelector(':scope > .backdrop');
+  if (!backdrop) return;
+  if (h!==lastSheetH) { backdrop.style.height=h; lastSheetH=h; }
+  if (t!==lastSheetT) { backdrop.style.top=t; lastSheetT=t; }
 }
 let sheetFocusTimers=[], sheetOpenTimers=[];
 let sheetPointerFocus=null, sheetFocusFrame=0;
@@ -397,7 +397,7 @@ function sheetFocusIn(event) {
   sheetPointerFocus=null;
   sheetFocusTimers.forEach(clearTimeout); sheetFocusTimers=[];
   const [h,t]=sheetViewportValues();
-  if (document.activeElement?.closest('.sheet') && h===dialogEl.style.height && t===dialogEl.style.transform) return;
+  if (document.activeElement?.closest('.sheet') && h===lastSheetH && t===lastSheetT) return;
   syncSheetViewport();
   reportGeometry('sheet-focusin');
   sheetFocusTimers=[0,300].map(delay=>setTimeout(syncSheetViewport,delay));
@@ -436,7 +436,6 @@ function hideOverlay(cleanup) {
     document.activeElement?.blur();
     dialogEl.style.transform=''; dialogEl.style.height='';
     dialogEl.close();
-    sheetMask.classList.remove('on');
     dialogEl.style.display='';
     overlay.innerHTML='';
     releaseSheetScroll();
@@ -446,8 +445,7 @@ function sheet(html, structured=false) {
   if (closingSheet) return;
   if (lockedScrollY===null) lockedScrollY=window.scrollY;
   detachSheetViewport(); cleanupPantry();
-  overlay.innerHTML=`<div class="backdrop"><div class="sheet${structured?'':' sheet-legacy'}" role="dialog" aria-modal="true"><div class="sheet-handle" aria-hidden="true"></div>${html}</div></div>`;
-  sheetMask.classList.add('on');
+  overlay.innerHTML=`<div class="dialog-veil"></div><div class="backdrop"><div class="sheet${structured?'':' sheet-legacy'}" role="dialog" aria-modal="true"><div class="sheet-handle" aria-hidden="true"></div>${html}</div></div>`;
   if (!dialogEl.open) dialogEl.showModal();
   overlay.querySelector('.backdrop').addEventListener('touchmove',event=>{
     if (!event.target.closest('.sheet-body')) event.preventDefault();
@@ -807,8 +805,7 @@ function photoActionSheet(index) {
 function showPhotoViewer(index) {
   if (closingSheet) return;
   const photos=state.meal.photos; if(!photos[index])return;
-  detachSheetViewport(); releaseSheetScroll(); overlay.innerHTML=`<div class="photo-viewer" data-viewer-close><div class="photo-viewer-strip">${photos.map(p=>image(p.view_url||p.photo_url,'viewer-image')).join('')}</div><button class="photo-viewer-close" data-action="close-sheet" aria-label="关闭">×</button></div>`;
-  sheetMask.classList.add('on');
+  detachSheetViewport(); releaseSheetScroll(); overlay.innerHTML=`<div class="dialog-veil"></div><div class="photo-viewer" data-viewer-close><div class="photo-viewer-strip">${photos.map(p=>image(p.view_url||p.photo_url,'viewer-image')).join('')}</div><button class="photo-viewer-close" data-action="close-sheet" aria-label="关闭">×</button></div>`;
   if (!dialogEl.open) dialogEl.showModal();
   const strip=overlay.querySelector('.photo-viewer-strip'); setTimeout(()=>{strip.scrollLeft=index*strip.clientWidth;},0);
 }
@@ -883,7 +880,7 @@ document.addEventListener('click', event=>{
   else if(action==='save-meal') run(async()=>{ clearTimeout(methodTimer); await api(`/api/meals/${encodeURIComponent(state.meal.id)}`,json('PATCH',{items:mealItemsPayload()})); backToDay(); showNotice('已保存'); });
 });
 dialogEl.addEventListener('cancel',event=>{ event.preventDefault(); closeSheet(); });
-overlay.addEventListener('click',event=>{ if(event.target.hasAttribute('data-viewer-close') || event.target.classList.contains('photo-viewer-strip')) {hideOverlay(); return;} if(event.target===dialogEl || (event.target.classList.contains('backdrop') && !event.target.classList.contains('crop-backdrop'))) { closeSheet(); } });
+overlay.addEventListener('click',event=>{ if(event.target.hasAttribute('data-viewer-close') || event.target.classList.contains('photo-viewer-strip')) {hideOverlay(); return;} if(event.target.classList.contains('dialog-veil')) { closeSheet(); } });
 document.addEventListener('input',event=>{
   const el=event.target;
   if(el.closest('#expenditure-form')?.dataset.mode==='split') {const f=el.closest('form');f.querySelector('#exp-total').textContent=`合计 ${kcal(Number(f.elements.basal_kcal.value||0)+Number(f.elements.active_kcal.value||0))} kcal`;}
