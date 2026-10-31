@@ -214,7 +214,7 @@ async function api(url, options={}) {
 }
 function run(fn) { return Promise.resolve().then(fn).catch(error=>{ if (error.message==='请重新登录') return; showNotice(error.network ? '网络不可用，请检查 Tailscale 连接' : error.message || '操作失败，请稍后再试',()=>run(fn)); }); }
 function json(method, body) { return {method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}; }
-function setPage(page) { if(calendarObserver){calendarObserver.disconnect();calendarObserver=null;} view.classList.remove('meal-transition'); clearTimeout(methodTimer); cleanupPantry(); clearTimeout(state.poll); state.page=page; overlay.hidden=true; renderNav(); renderCapsule(); updateStickyHeads(); if(page!=='meal'){if(deferredResults.length){const next=deferredResults.shift();showResult(next.result,next.persist);} handoffNext();} syncClock(); refreshTasks(); }
+function setPage(page) { if(calendarObserver){calendarObserver.disconnect();calendarObserver=null;} view.classList.remove('meal-transition'); view.classList.toggle('pantry-view',page==='pantry'); clearTimeout(methodTimer); cleanupPantry(); clearTimeout(state.poll); state.page=page; overlay.hidden=true; renderNav(); renderCapsule(); updateStickyHeads(); if(page!=='meal'){if(deferredResults.length){const next=deferredResults.shift();showResult(next.result,next.persist);} handoffNext();} syncClock(); refreshTasks(); }
 function icon(name) { return `<svg class="nav-icon" aria-hidden="true"><use href="#icon-${name}"></use></svg>`; }
 function renderNav() { nav.hidden=state.page==='meal'; nav.innerHTML=`<button data-nav="calendar" class="${state.page==='calendar'||state.page==='day'?'active':''}">${icon('calendar')}<span>日历</span></button><button data-nav="stats" class="${state.page==='stats'?'active':''}">${icon('stats')}<span>统计</span></button><button class="add fab" data-action="add-meal" aria-label="添加一餐">${icon('plus')}</button><button data-nav="pantry" class="${state.page==='pantry'?'active':''}">${icon('pantry')}<span>储藏库</span></button><button data-nav="settings" class="${state.page==='settings'?'active':''}">${icon('settings')}<span>设置</span></button>`; }
 
@@ -243,11 +243,11 @@ function updateCalendarSticky() {
 function updateStickyHeads() {
   clearTimeout(headTimer);
   headTimer=setTimeout(()=>{
-    for(const sel of ['.day-head','.meal-head']) {
+    for(const sel of ['.day-head','.meal-head','.pantry-sticky']) {
       const el=view.querySelector(sel);
       if(!el)continue;
       const naturalTop=el.getBoundingClientRect().top+window.scrollY;
-      el.classList.toggle('stuck',window.scrollY>naturalTop-1);
+      el.classList.toggle('stuck',window.scrollY>naturalTop);
     }
   },60);
 }
@@ -417,7 +417,8 @@ function pantryRows(items, selector=false) {
   return items.map((item,index)=>`<div class="pantry-row list-row">${item.photo_key?image('/api/media/'+String(item.photo_key).replace(/^\/+/,''),'pantry-thumb','食物照片'):''}<button class="pantry-main" data-pantry-${selector?'choose':'edit'}="${index}"><strong>${esc(item.name)}</strong><small>每 100g ${kcal(item.kcal100)} kcal · 蛋白 ${protein(item.protein100)} g</small></button>${item.serving_label?`<span class="pantry-serving">${esc(item.serving_label)}</span>`:''}${selector?'':`<button class="remove" data-pantry-delete="${index}" aria-label="删除 ${esc(item.name)}">×</button>`}</div><div id="pantry-confirm-${index}"></div>`).join('');
 }
 async function pantryPage() {
-  setPage('pantry'); view.innerHTML=`<div class="row between"><button class="icon-button" data-nav="settings" aria-label="返回设置">‹</button><h1>储藏库</h1><button class="icon-button" data-action="pantry-new" aria-label="新增">＋</button></div><input class="search" id="pantry-search" placeholder="搜索储藏库" autocomplete="off"><div id="pantry-list" class="muted">加载中…</div>`;
+  setPage('pantry'); view.innerHTML=`<div class="pantry-sticky"><div class="row between"><button class="icon-button" data-nav="settings" aria-label="返回设置">‹</button><h1>储藏库</h1><button class="icon-button" data-action="pantry-new" aria-label="新增">＋</button></div><input class="search" id="pantry-search" placeholder="搜索储藏库" autocomplete="off"></div><div id="pantry-list" class="muted">加载中…</div>`;
+  updateStickyHeads();
   await searchPantry('',++state.pantrySeq,false);
 }
 async function searchPantry(q, seq, selector) {
