@@ -197,9 +197,7 @@ def _import_file(path: str, name: str, started: float):
         with closing(db.connect()) as conn, conn:
             for day, kinds in sorted(energy.items()):
                 row = conn.execute('SELECT source,last_sample_full FROM daily_expenditure WHERE date=?', (day,)).fetchone()
-                if row and row['source'] == 'manual':
-                    skipped += 1
-                    continue
+                # 新导入的数据永远优先：手动填写、旧导入、半天导入都被整天覆盖。
                 last_sample_full = kinds['last_sample'].strftime('%Y-%m-%d %H:%M')
                 if row and row['last_sample_full'] is not None and last_sample_full <= row['last_sample_full']:
                     kept += 1
@@ -216,9 +214,7 @@ def _import_file(path: str, name: str, started: float):
                     note='',updated_at=datetime('now','localtime')""", (day, round(basal + active, 1), basal, active, last_sample_at, last_sample_full, kinds['sample_count']))
                 imported += 1
             for day, (_, kg) in sorted(weights.items()):
-                row = conn.execute('SELECT source FROM body_weight WHERE date=?', (day,)).fetchone()
-                if row and row['source'] == 'manual':
-                    continue
+                # 体重同理：Apple 导入的新值覆盖手动值。
                 conn.execute("""INSERT INTO body_weight(date,kg,source) VALUES(?,?,'apple')
                     ON CONFLICT(date) DO UPDATE SET kg=excluded.kg,source='apple',updated_at=datetime('now','localtime')""", (day, kg))
                 weight_days += 1

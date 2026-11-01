@@ -136,9 +136,10 @@ def test_import_stats_and_zip(client):
         conn.execute("INSERT INTO meals(eaten_at,slot,est_kcal) VALUES(?, 'lunch', 1800)", (a + 'T12:00:00',))
     result = client.post('/api/expenditure/import', files={'file': ('export.xml', xml, 'application/xml')})
     assert result.status_code == 200, result.text
-    assert result.json()['days_imported'] == 1
-    assert result.json()['days_skipped'] == 1
-    assert result.json()['weight_days'] == 1
+    # 手动填写的 b 日被 Apple 数据覆盖；a、b 两天都算导入。
+    assert result.json()['days_imported'] == 2
+    assert result.json()['days_skipped'] == 0
+    assert result.json()['weight_days'] == 2
     assert result.json()['warnings']
     imports = client.get('/api/imports').json()
     assert imports['items']
@@ -147,24 +148,25 @@ def test_import_stats_and_zip(client):
     assert imports['items'][0]['days_skipped'] == result.json()['days_skipped']
     assert imports['imports'] == imports['items']
     days = client.get('/api/expenditure', params={'from': a, 'to': b}).json()['days']
-    assert [d['total_kcal'] for d in days] == [2100, 2500]
-    assert [d['last_sample_at'] for d in days] == ['09:00', None]
+    assert [d['total_kcal'] for d in days] == [2100, 1800]
+    assert [d['last_sample_at'] for d in days] == ['09:00', '08:00']
     weights = client.get('/api/weight', params={'from': a, 'to': b}).json()['days']
-    assert [w['kg'] for w in weights] == [72, 70]
+    assert [w['kg'] for w in weights] == [72, 71]
     stats = client.get('/api/stats', params={'from': a, 'to': b}).json()
+    # b 日没有饮食记录，不计入有效日统计（只算 a）
     assert stats['avg_expenditure'] == 2100
     assert stats['avg_delta'] == -300
     assert stats['cumulative_deficit'] == 300
-    assert stats['expenditure_series'] == [{'date': a, 'kcal': 2100}, {'date': b, 'kcal': 2500}]
-    assert stats['weight_change'] == -2
+    assert stats['expenditure_series'] == [{'date': a, 'kcal': 2100}, {'date': b, 'kcal': 1800}]
+    assert stats['weight_change'] == -1
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, 'w') as z:
         z.writestr('apple_health_export/export.xml', xml)
     again = client.post('/api/expenditure/import', files={'file': ('export.zip', archive.getvalue(), 'application/zip')})
     assert again.status_code == 200
     assert again.json()['days_imported'] == 0
-    assert again.json()['days_kept'] == 1
-    assert again.json()['days_skipped'] == 1
+    assert again.json()['days_kept'] == 2
+    assert again.json()['days_skipped'] == 0
     assert client.get('/api/expenditure', params={'from': a, 'to': b}).json()['days'] == days
     assert len(client.get('/api/imports').json()['items']) == 2
     before_expenditure = client.get('/api/expenditure', params={'from': a, 'to': b}).json()['days']
@@ -267,7 +269,7 @@ def test_import_zip_with_only_cda_is_rejected(client):
     assert '没找到健康数据 XML（export.xml/导出.xml）' in result.json()['detail']
 
 
-def test_import_is_idempotent_and_manual_rows_have_priority(client):
+def test_import_is_idempotent_and_overrides_manual(client):
     imported_day = (_local_today() - timedelta(days=2)).isoformat()
     xml = _health_xml(imported_day)
     payload = {'file': ('export.xml', xml, 'application/xml')}
@@ -288,9 +290,12 @@ def test_import_is_idempotent_and_manual_rows_have_priority(client):
         files={'file': ('export.xml', _health_xml(manual_day), 'application/xml')},
     )
     assert manual_result.status_code == 200
-    assert manual_result.json()['days_imported'] == 0
-    assert manual_result.json()['days_skipped'] == 1
-    assert client.get('/api/expenditure', params={'from': manual_day, 'to': manual_day}).json()['days'][0]['source'] == 'manual'
+    # 新导入的数据永远优先：手动填写的记录会被 Apple 数据覆盖。
+    assert manual_result.json()['days_imported'] == 1
+    assert manual_result.json()['days_skipped'] == 0
+    overridden = client.get('/api/expenditure', params={'from': manual_day, 'to': manual_day}).json()['days'][0]
+    assert overridden['source'] == 'apple'
+    assert overridden['total_kcal'] == 1600.0
 
 
 def _snapshot(*records):
@@ -333,3 +338,30 @@ def test_partial_overlap_and_legacy_null_cutoff(client):
     result = _import_snapshot(client, (yesterday, '08', 900))
     assert result['days_imported'] == 1 and result['days_kept'] == 0
     assert client.get('/api/expenditure', params={'from': yesterday, 'to': yesterday}).json()['days'][0]['total_kcal'] == 900
+
+
+def test_partial_day_is_replaced_by_full_day(client):
+    day = (_local_today() - timedelta(days=3)).isoformat()
+    partial = client.post('/api/expenditure/import', files={'file': ('export.xml', _snapshot((day, '08', 500)), 'application/xml')})
+    assert partial.status_code == 200
+    assert client.get('/api/expenditure', params={'from': day, 'to': day}).json()['days'][0]['total_kcal'] == 500.0
+
+    full = client.post('/api/expenditure/import', files={'file': ('export.xml', _snapshot((day, '08', 500), (day, '20', 950)), 'application/xml')})
+    assert full.status_code == 200
+    assert full.json()['days_imported'] == 1
+    assert client.get('/api/expenditure', params={'from': day, 'to': day}).json()['days'][0]['total_kcal'] == 1450.0
+
+
+def test_import_overrides_manual_weight(client):
+    day = (_local_today() - timedelta(days=4)).isoformat()
+    assert client.put(f'/api/weight/{day}', json={'kg': 73.0}).json()['source'] == 'manual'
+    xml = ('<HealthData>'
+           f'<Record type="HKQuantityTypeIdentifierBodyMass" value="72.1" unit="kg" '
+           f'startDate="{day} 07:00:00 +0800" sourceName="iPhone" />'
+           '</HealthData>').encode()
+    response = client.post('/api/expenditure/import', files={'file': ('export.xml', xml, 'application/xml')})
+    assert response.status_code == 200
+    weights = client.get('/api/weight', params={'from': day, 'to': day}).json()
+    rows = weights['days'] + weights.get('items', [])
+    assert rows and rows[0]['kg'] == 72.1
+    assert rows[0]['source'] == 'apple'
