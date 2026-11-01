@@ -1146,7 +1146,7 @@ overlay.addEventListener('pointerdown', async event=>{
     session.recorder.onstop=async()=>{
       session.stream.getTracks().forEach(t=>t.stop());
       if(session.cancel){voiceFinish(session);return;}
-      const popup=overlay.querySelector('.voice-popup'); if(popup){popup.querySelector('.voice-wave').classList.remove('recording');popup.querySelector('.voice-hint').textContent='正在识别…';}
+      const popup=overlay.querySelector('.voice-popup'); if(popup){popup.querySelector('.voice-wave').classList.remove('recording');popup.querySelector('.voice-wave').classList.add('processing');popup.querySelector('.voice-hint').textContent='正在识别，请稍候';const t0=Date.now();session.processTimer=setInterval(()=>{const sec=Math.floor((Date.now()-t0)/1000);const el=popup.querySelector('.voice-time');if(el)el.textContent=`识别中 ${sec} 秒`;},250);}
       try {const form=new FormData();form.append('audio',new Blob(session.chunks,{type:mime}),mime==='audio/mp4'?'voice.m4a':'voice.webm'); if(state.page==='day')form.append('eaten_at',state.date+'T12:00:00'); const controller=new AbortController(); const timer=setTimeout(()=>controller.abort(),150000); let result; try {result=await api('/api/meals/voice',{method:'POST',body:form,signal:controller.signal});} finally {clearTimeout(timer);} voiceFinish(session);await openMeal(result.meal_id);if(result.warnings?.length)showNotice(result.warnings.join("；"));}
       catch(e){voiceFinish(session);showNotice('语音识别失败，请检查本地服务后重试');}
     };
@@ -1157,4 +1157,4 @@ overlay.addEventListener('pointermove',event=>{const s=voiceSession;if(!s||s.id!
 function voiceRelease(event, cancel=false){const s=voiceSession;if(!s||s.id!==event.pointerId||!s.down)return;s.down=false;s.cancel ||= cancel;clearInterval(s.timer);if(s.recorder?.state==='recording')s.recorder.stop();else if(!s.recorder)voiceFinish(s);}
 overlay.addEventListener('pointerup',e=>voiceRelease(e));
 overlay.addEventListener('pointercancel',e=>voiceRelease(e,true));
-function voiceFinish(s){clearInterval(s.timer);if(voiceSession===s)voiceSession=null;const popup=overlay.querySelector('.voice-popup');if(popup){popup.hidden=true;popup.querySelector('.voice-wave').classList.remove('recording');}}
+function voiceFinish(s){clearInterval(s.timer);clearInterval(s.processTimer);if(voiceSession===s)voiceSession=null;const popup=overlay.querySelector('.voice-popup');if(popup){popup.hidden=true;const w=popup.querySelector('.voice-wave');w.classList.remove('recording','processing');const t=popup.querySelector('.voice-time');if(t)t.textContent='0:00';}}
