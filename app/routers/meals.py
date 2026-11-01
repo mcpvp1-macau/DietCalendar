@@ -707,6 +707,13 @@ async def voice_meal(audio: UploadFile = File(...), eaten_at: str | None = Form(
                         if query and any(nutrition.normalize_name(value) == query for value in names):
                             record = candidate
                             break
+                    # 口语里常说"虾仁"，储藏库里存的是"大虾仁"：允许单边包含匹配，取名称含查询词的那一条。
+                    if not record and query:
+                        for candidate in conn.execute("SELECT * FROM pantry ORDER BY id"):
+                            names = [candidate["name"], *re.split(r"[|,，、;；]", candidate["alias"] or "")]
+                            if any(query in nutrition.normalize_name(v) or nutrition.normalize_name(v) in query for v in names if v):
+                                record = candidate
+                                break
                     if record:
                         item["pantry_id"] = record["id"]
                         items.append({"pantry_id": record["id"], "name_raw": record["name"], "grams": grams, "method": method, "confidence": 1.0, "no_auto_oil": no_auto_oil})
