@@ -67,11 +67,11 @@ def test_patch_persists_rough_and_manual_overrides(tmp_path, monkeypatch):
         assert client.get(url).json()["items"][0]["rough"]
         item.update(manual=True, kcal=333)
         result = client.patch(url, json={"items": [item]}).json()
-        assert result["items"][0]["manual"] == 1
-        assert not result["items"][0]["rough"]
-        assert result["items"][0]["rough_category"] is None
-        assert result["items"][0]["kcal"] == 333
-        assert not client.get(url).json()["items"][0]["rough"]
+        assert result["items"][0]["manual"] == 0
+        assert result["items"][0]["rough"]
+        assert result["items"][0]["rough_category"] == "混合菜品"
+        assert result["items"][0]["kcal"] == pytest.approx(207)
+        assert client.get(url).json()["items"][0]["rough"]
 
 
 def test_v3_database_migrates_rough(tmp_path, monkeypatch):

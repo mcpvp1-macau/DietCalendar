@@ -208,6 +208,10 @@ def init_db() -> None:
                 conn.execute("ALTER TABLE items ADD COLUMN rough_match_food_id INTEGER")
             if "rough_match_name" not in item_columns:
                 conn.execute("ALTER TABLE items ADD COLUMN rough_match_name TEXT")
+            for key in ("kcal", "protein", "fat", "carb"):
+                if "override_per100_" + key not in item_columns:
+                    conn.execute(f"ALTER TABLE items ADD COLUMN override_per100_{key} REAL")
+            conn.execute("UPDATE items SET manual=0 WHERE manual=1 AND (food_id IS NOT NULL OR rough=1 OR name_raw LIKE '__pantry__:%')")
             from app.services import rough
             for key in ("kcal", "protein", "fat", "carb"):
                 if "rough_per100_" + key not in item_columns:

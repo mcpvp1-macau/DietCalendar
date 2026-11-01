@@ -67,7 +67,8 @@ def test_quick_and_photo(client, monkeypatch):
     assert response.status_code == 200
     meal = response.json()
     assert meal['status'] == 'confirmed' and meal['est_kcal'] == 150
-    assert meal['items'][0]['user_edited'] == 1
+    assert meal['items'][0]['user_edited'] == 0
+    assert meal['items'][0]['manual'] == 0 and meal['items'][0]['hasPer100']
     monkeypatch.setattr(vision, 'estimate', lambda _: (_ for _ in ()).throw(RuntimeError('must not run')))
     buffer = BytesIO()
     Image.new('RGB', (20, 20)).save(buffer, format='JPEG')

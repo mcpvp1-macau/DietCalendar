@@ -89,10 +89,10 @@ def _meal_items(conn: Any, meal_id: int) -> list[Any]:
     return conn.execute(
         f"""SELECT items.*, COALESCE(foods.category, pantry.category, '') AS category,
                   pantry.photo_key AS pantry_photo_key, {pantry_source} AS resolved_pantry_id,
-                  COALESCE(foods.kcal100, pantry.kcal100, rough_food.kcal100, items.rough_per100_kcal) AS basis_kcal,
-                  COALESCE(foods.protein100, pantry.protein100, rough_food.protein100, items.rough_per100_protein) AS basis_protein,
-                  COALESCE(foods.fat100, pantry.fat100, rough_food.fat100, items.rough_per100_fat) AS basis_fat,
-                  COALESCE(foods.carb100, pantry.carb100, rough_food.carb100, items.rough_per100_carb) AS basis_carb
+                  COALESCE(items.override_per100_kcal, foods.kcal100, pantry.kcal100, rough_food.kcal100, items.rough_per100_kcal) AS basis_kcal,
+                  COALESCE(items.override_per100_protein, foods.protein100, pantry.protein100, rough_food.protein100, items.rough_per100_protein) AS basis_protein,
+                  COALESCE(items.override_per100_fat, foods.fat100, pantry.fat100, rough_food.fat100, items.rough_per100_fat) AS basis_fat,
+                  COALESCE(items.override_per100_carb, foods.carb100, pantry.carb100, rough_food.carb100, items.rough_per100_carb) AS basis_carb
            FROM items LEFT JOIN foods ON foods.id=items.food_id
            LEFT JOIN pantry ON {pantry_join}
            LEFT JOIN foods AS rough_food ON rough_food.id=items.rough_match_food_id AND items.rough=1
@@ -125,9 +125,10 @@ def _meal_dict(conn: Any, row: Any, item_rows: list[Any]) -> dict[str, Any]:
         item["thumb_url"] = "/api/media/" + str(photo_key).lstrip("/") if photo_key else None
         if re.match(r"^__pantry__:\d+:", item["name_raw"]):
             item["name_raw"] = item["name_raw"].split(":", 2)[2]
-        item["manual"] = int(item["manual"] or 0)
+        item["per100_override"] = item["per100"] if item.get("override_per100_kcal") is not None else None
+        item["manual"] = 0 if item["hasPer100"] else int(item["manual"] or 0)
         item["matched"] = (
-            item["food_id"] is not None or bool(item["manual"]) or bool(item["is_oil"])
+            item["food_id"] is not None or pantry_id is not None or bool(item["manual"]) or bool(item["is_oil"])
         )
         item["name"] = item["name_norm"]
     summary = {
@@ -555,7 +556,7 @@ async def quick_meal(payload: QuickMeal) -> MealResponse:
                 conn.execute(
                     """INSERT INTO items (meal_id, food_id, name_raw, name_norm, grams,
                        kcal, protein, fat, carb, method, is_oil, confidence, user_edited, manual)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)""",
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)""",
                     (
                         meal_id,
                         food_id,
@@ -567,7 +568,8 @@ async def quick_meal(payload: QuickMeal) -> MealResponse:
                         *nutrients,
                         item.method,
                         int(item.is_oil),
-                        int(record is None or item.pantry_id is not None),
+                        int(record is None),
+                        int(record is None),
                     ),
                 )
             rows = _meal_items(conn, meal_id)
@@ -919,11 +921,11 @@ async def replace_meal_item(meal_id: int, item_id: int, payload: ItemIn) -> Meal
         with conn:
             conn.execute("""UPDATE items SET food_id=?, name_raw=?, name_norm=?, kcal=?, protein=?,
                          fat=?, carb=?, manual=?, rough=0, rough_category=NULL, rough_match_food_id=NULL, rough_match_name=NULL, rough_per100_kcal=NULL, rough_per100_protein=NULL,
-                         rough_per100_fat=NULL, rough_per100_carb=NULL, confidence=1, user_edited=1
+                         rough_per100_fat=NULL, rough_per100_carb=NULL, override_per100_kcal=NULL, override_per100_protein=NULL, override_per100_fat=NULL, override_per100_carb=NULL, confidence=1, user_edited=1
                          WHERE id=? AND meal_id=?""",
                          (payload.food_id, raw_name, basis["name"],
                           *(grams * _number(basis[k + "100"]) / 100 for k in ("kcal", "protein", "fat", "carb")),
-                          int(table == "pantry"), item_id, meal_id))
+                          0, item_id, meal_id))
             _recalculate(conn, meal_id)
         return _meal_dict(conn, _get_active_meal(conn, meal_id), _meal_items(conn, meal_id))
     finally:
@@ -1026,13 +1028,16 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                 if re.match(r"^__pantry__:\d+:", name_raw):
                     name_raw = name_raw.split(":", 2)[2]
                 name_norm = str(raw.get("name_norm") or name_raw)
-                if food is not None and not raw.get("manual"):
+                if food is not None:
                     name_norm = food["name"]
+                override = raw.get("per100_override") if (basis is not None or raw.get("rough")) else None
+                if override is None and raw.get("override_per100_kcal") is not None:
+                    override = {k: raw.get("override_per100_" + k) for k in ("kcal", "protein", "fat", "carb")}
                 if basis is not None:
                     kcal, protein, fat, carb = (grams * _number(basis[k + "100"]) / 100 for k in ("kcal", "protein", "fat", "carb"))
                 else:
                     kcal, protein, fat, carb = (_number(raw.get(k)) for k in ("kcal", "protein", "fat", "carb"))
-                rough_match = rough.match_seed(conn, name_raw) if raw.get("rough") and not raw.get("manual") and basis is None else None
+                rough_match = rough.match_seed(conn, name_raw) if raw.get("rough") and basis is None else None
                 previous = conn.execute("SELECT * FROM items WHERE id=? AND meal_id=?", (raw.get("id"), meal_id)).fetchone() if raw.get("id") else None
                 rough_basis = (dict((k, previous["rough_per100_" + k]) for k in ("kcal", "protein", "fat", "carb"))
                                if previous and previous["rough"] and previous["rough_per100_kcal"] is not None
@@ -1040,11 +1045,14 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                 if rough_match:
                     match_food = conn.execute("SELECT * FROM foods WHERE id=?", (rough_match["id"],)).fetchone()
                     kcal, protein, fat, carb = (grams * _number(match_food[k + "100"]) / 100 for k in ("kcal", "protein", "fat", "carb"))
-                elif raw.get("rough") and not raw.get("manual") and basis is None:
+                elif raw.get("rough") and basis is None:
                     kcal, protein, fat, carb = (grams * rough_basis[k] / 100 for k in ("kcal", "protein", "fat", "carb"))
+                if override is not None:
+                    kcal, protein, fat, carb = (grams * _number(override.get(k)) / 100 for k in ("kcal", "protein", "fat", "carb"))
                 replacement.append(
                     {
-                        **{f"rough_per100_{k}": rough_basis[k] if raw.get("rough") and not raw.get("manual") and basis is None else None for k in ("kcal", "protein", "fat", "carb")},
+                        **{f"override_per100_{k}": _number(override.get(k)) if override is not None else None for k in ("kcal", "protein", "fat", "carb")},
+                        **{f"rough_per100_{k}": rough_basis[k] if raw.get("rough") and basis is None else None for k in ("kcal", "protein", "fat", "carb")},
                         "rough_match_food_id": rough_match["id"] if rough_match else None,
                         "rough_match_name": rough_match["name"] if rough_match else None,
                         "food_id": food_id,
@@ -1060,10 +1068,10 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                         "carb": carb,
                         "confidence": _number(raw.get("confidence")),
                         "is_oil": False,
-                        "manual": bool(raw.get("manual")),
+                        "manual": bool(raw.get("manual")) if not (food_id is not None or pantry_id is not None or raw.get("rough")) else False,
                         "user_edited": int(bool(raw.get("user_edited"))),
-                        "rough": bool(raw.get("rough") and not raw.get("manual") and food is None),
-                        "rough_category": raw.get("rough_category") if raw.get("rough") and not raw.get("manual") and basis is None else None,
+                        "rough": bool(raw.get("rough") and basis is None),
+                        "rough_category": raw.get("rough_category") if raw.get("rough") and basis is None else None,
                         "source_photo_id": raw.get("source_photo_id"),
                     }
                 )
@@ -1073,8 +1081,8 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                 conn.executemany(
                     """INSERT INTO items
                     (meal_id, food_id, name_raw, name_norm, grams, method, kcal, protein,
-                     fat, carb, confidence, is_oil, manual, rough, rough_category, rough_match_food_id, rough_match_name, rough_per100_kcal, rough_per100_protein, rough_per100_fat, rough_per100_carb, source_photo_id, user_edited)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                     fat, carb, confidence, is_oil, manual, rough, rough_category, rough_match_food_id, rough_match_name, rough_per100_kcal, rough_per100_protein, rough_per100_fat, rough_per100_carb, source_photo_id, user_edited, override_per100_kcal, override_per100_protein, override_per100_fat, override_per100_carb)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     [
                         (
                             meal_id,
@@ -1103,6 +1111,7 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                                     "rough_per100_carb",
                                     "source_photo_id",
                                     "user_edited",
+                                    "override_per100_kcal", "override_per100_protein", "override_per100_fat", "override_per100_carb",
                                 )
                             ),
                         )

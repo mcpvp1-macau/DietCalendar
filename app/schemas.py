@@ -22,6 +22,7 @@ class ItemIn(BaseModel):
     protein: float | None = None
     fat: float | None = None
     carb: float | None = None
+    per100_override: dict[str, float] | None = None
     manual: bool = False
     user_edited: int = 0
     rough: bool = False

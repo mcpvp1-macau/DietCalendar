@@ -151,7 +151,7 @@ def test_manual_nutrition_and_food_recalculation(tmp_path, monkeypatch):
         assert meal["items"][0]["fat"] == pytest.approx(food["fat100"] * 2)
         assert meal["items"][0]["hasPer100"] is True
         assert meal["items"][0]["per100"]["kcal"] == food["kcal100"]
-        assert meal["items"][0]["manual"] == 1
+        assert meal["items"][0]["manual"] == 0
         assert meal["items"][0]["food_id"] == food["id"]
         assert meal["est_kcal"] == pytest.approx(food["kcal100"] * 2)
         assert meal["est_kcal_low"] == pytest.approx(food["kcal100"] * 2 * 0.85)
@@ -203,3 +203,29 @@ def test_pantry_and_unlinked_manual_nutrition(tmp_path, monkeypatch):
         assert result[0]['pantry_id'] == pantry_id and result[0]['name_raw'] == '自定义名称'
         assert result[1]['hasPer100'] is False and result[1]['kcal'] == 70
         assert client.get(url).json()['items'] == result
+
+
+def test_sourced_override_survives_reload_and_scales(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, 'DB_PATH', tmp_path / 'override.db')
+    monkeypatch.setattr(settings, 'app_secret', 'test-secret')
+    monkeypatch.setattr(settings, 'passcode', '2580')
+    with TestClient(app) as client:
+        client.post('/login', data={'passcode': '2580'})
+        conn = db.connect()
+        food = conn.execute("SELECT id FROM foods WHERE name='米饭'").fetchone()
+        with conn:
+            meal_id = conn.execute("INSERT INTO meals (eaten_at, slot, status) VALUES ('2026-01-01T12:00:00', 'lunch', 'ready')").lastrowid
+        conn.close()
+        url = f'/api/meals/{meal_id}'
+        item = {'food_id': food['id'], 'name_raw': '米饭', 'grams': 250, 'manual': True,
+                'user_edited': 1, 'per100_override': {'kcal': 120, 'protein': 2, 'fat': 1, 'carb': 25}}
+        result = client.patch(url, json={'items': [item]}).json()['items'][0]
+        assert result['manual'] == 0 and result['hasPer100'] and result['kcal'] == 300
+        result = client.get(url).json()['items'][0]
+        assert result['per100']['kcal'] == 120 and result['per100_override']['kcal'] == 120
+        result['grams'] = 400
+        result = client.patch(url, json={'items': [result]}).json()['items'][0]
+        assert result['kcal'] == 480 and result['manual'] == 0
+        conn = db.connect()
+        assert conn.execute('SELECT manual FROM items WHERE meal_id=?', (meal_id,)).fetchone()[0] == 0
+        conn.close()
