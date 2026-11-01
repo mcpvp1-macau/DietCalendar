@@ -6,7 +6,7 @@
 set -uo pipefail
 export PATH="/usr/local/bin:/opt/homebrew/bin:$HOME/.docker/bin:/usr/bin:/bin"
 
-REPO="$HOME/Documents/AGENT/CODEX/DietCalendar"
+REPO="$HOME/Documents/DietCalendar"
 HIGH="$HOME/Library/Application Support/DietCalendar"
 log() { printf '[%s] %s\n' "$(date '+%F %T')" "$*"; }
 

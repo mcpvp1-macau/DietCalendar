@@ -64,7 +64,7 @@
 
 ## 三、仓库文件表
 
-仓库根：`~/Documents/AGENT/CODEX/DietCalendar`（约 4 MB，纯代码和文档）
+仓库根：`~/Documents/DietCalendar`（约 4 MB，纯代码和文档）
 数据根：`~/Documents/饮食数据`（20 MB，数据库 + 照片 + 备份，不在仓库里）
 
 ### 3.1 后端代码 `app/`
@@ -214,7 +214,7 @@ docker run --rm -v "$PWD:/work" -w /work --env-file .env dietcalendar-dietcal py
 
 ```bash
 export PATH="$HOME/.docker/bin:$PATH"
-cd ~/Documents/AGENT/CODEX/DietCalendar
+cd ~/Documents/DietCalendar
 
 # 看容器状态
 docker compose ps --format '{{.Status}}'
