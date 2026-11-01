@@ -502,6 +502,160 @@ async def create_meal(
     return {"id": meal_id, "status": "pending"}
 
 
+def _write_items(conn, meal_id, sources, oil_mode, preserve_existing=False):
+    oil_row = conn.execute("SELECT id FROM foods WHERE name=?", ("花生油",)).fetchone()
+    oil_id = oil_row["id"] if oil_row else None
+
+    def is_oil(raw):
+        return bool(raw.get("is_oil") or (oil_id is not None and raw.get("food_id") == oil_id))
+
+    replacement = []
+    for item in sources:
+        raw = item if isinstance(item, dict) else item.model_dump()
+        if is_oil(raw):
+            if raw.get("food_id") is not None:
+                basis = conn.execute("SELECT * FROM foods WHERE id=?", (raw["food_id"],)).fetchone()
+                if basis is not None:
+                    raw = {**raw, **{k: _number(raw.get("grams")) * _number(basis[k + "100"]) / 100 for k in ("kcal", "protein", "fat", "carb")}}
+            if oil_mode == "manual":
+                replacement.append(
+                    {
+                        **raw,
+                        "is_oil": True,
+                        "name_raw": raw.get("name_raw") or raw.get("name") or "烹调油",
+                        "name_norm": raw.get("name_norm")
+                        or raw.get("name_raw")
+                        or raw.get("name")
+                        or "烹调油",
+                        "method": raw.get("method") or "",
+                        **{
+                            key: _number(raw.get(key))
+                            for key in (
+                                "grams",
+                                "kcal",
+                                "protein",
+                                "fat",
+                                "carb",
+                                "confidence",
+                            )
+                        },
+                        "manual": bool(raw.get("manual")),
+                        "rough": bool(raw.get("rough")),
+                    }
+                )
+            continue
+        if preserve_existing:
+            replacement.append(raw)
+            continue
+        food_id = raw.get("food_id")
+        food = (
+            conn.execute("SELECT * FROM foods WHERE id=?", (food_id,)).fetchone()
+            if food_id
+            else None
+        )
+        grams = _number(raw.get("grams"))
+        pantry_id = raw.get("pantry_id")
+        if pantry_id is None:
+            match = re.match(r"^__pantry__:(\d+):", raw.get("name_raw") or "")
+            pantry_id = int(match.group(1)) if match else None
+        pantry = conn.execute("SELECT * FROM pantry WHERE id=?", (pantry_id,)).fetchone() if pantry_id else None
+        basis = food or pantry
+        name_raw = str(raw.get("name_raw") or raw.get("name") or (basis["name"] if basis else "未命名"))
+        if re.match(r"^__pantry__:\d+:", name_raw):
+            name_raw = name_raw.split(":", 2)[2]
+        name_norm = str(raw.get("name_norm") or name_raw)
+        if food is not None:
+            name_norm = food["name"]
+        override = raw.get("per100_override") if (basis is not None or raw.get("rough")) else None
+        if override is None and raw.get("override_per100_kcal") is not None:
+            override = {k: raw.get("override_per100_" + k) for k in ("kcal", "protein", "fat", "carb")}
+        if basis is not None:
+            kcal, protein, fat, carb = (grams * _number(basis[k + "100"]) / 100 for k in ("kcal", "protein", "fat", "carb"))
+        else:
+            kcal, protein, fat, carb = (_number(raw.get(k)) for k in ("kcal", "protein", "fat", "carb"))
+        rough_match = rough.match_seed(conn, name_raw) if raw.get("rough") and basis is None else None
+        previous = conn.execute("SELECT * FROM items WHERE id=? AND meal_id=?", (raw.get("id"), meal_id)).fetchone() if raw.get("id") else None
+        rough_basis = (dict((k, previous["rough_per100_" + k]) for k in ("kcal", "protein", "fat", "carb"))
+                       if previous and previous["rough"] and previous["rough_per100_kcal"] is not None
+                       else rough.per100(name_raw, raw.get("method") or "", raw.get("rough_category")))
+        if rough_match:
+            match_food = conn.execute("SELECT * FROM foods WHERE id=?", (rough_match["id"],)).fetchone()
+            kcal, protein, fat, carb = (grams * _number(match_food[k + "100"]) / 100 for k in ("kcal", "protein", "fat", "carb"))
+        elif raw.get("rough") and basis is None:
+            kcal, protein, fat, carb = (grams * rough_basis[k] / 100 for k in ("kcal", "protein", "fat", "carb"))
+        if override is not None:
+            kcal, protein, fat, carb = (grams * _number(override.get(k)) / 100 for k in ("kcal", "protein", "fat", "carb"))
+        replacement.append(
+            {
+                **{f"override_per100_{k}": _number(override.get(k)) if override is not None else None for k in ("kcal", "protein", "fat", "carb")},
+                **{f"rough_per100_{k}": rough_basis[k] if raw.get("rough") and basis is None else None for k in ("kcal", "protein", "fat", "carb")},
+                "rough_match_food_id": rough_match["id"] if rough_match else None,
+                "rough_match_name": rough_match["name"] if rough_match else None,
+                "food_id": food_id,
+                "name_raw": f"__pantry__:{pantry_id}:{name_raw}"
+                if pantry_id
+                else name_raw,
+                "name_norm": name_norm,
+                "grams": grams,
+                "method": str(raw.get("method") or ""),
+                "kcal": kcal,
+                "protein": protein,
+                "fat": fat,
+                "carb": carb,
+                "confidence": _number(raw.get("confidence")),
+                "is_oil": False,
+                "manual": bool(raw.get("manual")) if not (food_id is not None or pantry_id is not None or raw.get("rough")) else False,
+                "user_edited": int(bool(raw.get("user_edited"))),
+                "rough": bool(raw.get("rough") and basis is None),
+                "rough_category": raw.get("rough_category") if raw.get("rough") and basis is None else None,
+                "source_photo_id": raw.get("source_photo_id"),
+            }
+        )
+    replacement = nutrition.derive_oil(conn, replacement, oil_mode)
+    with conn:
+        conn.execute("DELETE FROM items WHERE meal_id=?", (meal_id,))
+        conn.executemany(
+            """INSERT INTO items
+            (meal_id, food_id, name_raw, name_norm, grams, method, kcal, protein,
+             fat, carb, confidence, is_oil, manual, rough, rough_category, rough_match_food_id, rough_match_name, rough_per100_kcal, rough_per100_protein, rough_per100_fat, rough_per100_carb, source_photo_id, user_edited, override_per100_kcal, override_per100_protein, override_per100_fat, override_per100_carb)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            [
+                (
+                    meal_id,
+                    *(
+                        (int(bool(item.get(key))) if key == "user_edited" else item.get(key))
+                        for key in (
+                            "food_id",
+                            "name_raw",
+                            "name_norm",
+                            "grams",
+                            "method",
+                            "kcal",
+                            "protein",
+                            "fat",
+                            "carb",
+                            "confidence",
+                            "is_oil",
+                            "manual",
+                            "rough",
+                            "rough_category",
+                            "rough_match_food_id",
+                            "rough_match_name",
+                            "rough_per100_kcal",
+                            "rough_per100_protein",
+                            "rough_per100_fat",
+                            "rough_per100_carb",
+                            "source_photo_id",
+                            "user_edited",
+                            "override_per100_kcal", "override_per100_protein", "override_per100_fat", "override_per100_carb",
+                        )
+                    ),
+                )
+                for item in replacement
+            ],
+        )
+
+
 @router.post("/api/meals/voice", dependencies=[Depends(require_user)])
 async def voice_meal(audio: UploadFile = File(...), eaten_at: str | None = Form(None)):
     import httpx
@@ -529,22 +683,31 @@ async def voice_meal(audio: UploadFile = File(...), eaten_at: str | None = Form(
                 method = str(item.get("method") or "其他")
                 record = None
                 if item.get("source") == "pantry":
-                    record = conn.execute("SELECT id FROM pantry WHERE id=?", (item.get("pantry_id"),)).fetchone()
+                    record = conn.execute("SELECT * FROM pantry WHERE id=?", (item.get("pantry_id"),)).fetchone()
                     if not record:
-                        record = conn.execute("SELECT id FROM pantry WHERE name=? OR instr(name,?)>0 LIMIT 1", (name, name)).fetchone()
+                        record = conn.execute("SELECT * FROM pantry WHERE name=? OR instr(name,?)>0 LIMIT 1", (name, name)).fetchone()
                     if record:
-                        items.append(QuickItem(pantry_id=record["id"], grams=grams, method=method))
+                        items.append({"pantry_id": record["id"], "name_raw": record["name"], "grams": grams, "method": method})
                         continue
+                food, score, how, label = nutrition.match_food(conn, name)
+                if food is not None:
+                    items.append({"food_id": food["id"], "name_raw": name, "grams": grams, "method": method})
                 else:
-                    record = rough.match_seed(conn, name)
-                    if record:
-                        items.append(QuickItem(food_id=record["id"], grams=grams, method=method))
-                        continue
-                estimate = rough.estimate(name, grams, method, conn)
-                items.append(QuickItem(name=name, grams=grams, method=method, **{k:estimate[k] for k in ("kcal", "protein", "fat", "carb")}))
+                    estimate = rough.estimate(name, grams, method, conn)
+                    items.append({"name_raw": name, "grams": grams, "method": method,
+                                  "rough": True, "rough_category": estimate["category"]})
+            when = _parse_datetime(eaten_at) or datetime.now()
+            with conn:
+                cursor = conn.execute(
+                    "INSERT INTO meals (eaten_at, slot, note, status) VALUES (?, ?, ?, 'confirmed')",
+                    (when.isoformat(), _slot_for(when, None), "语音转写：" + text),
+                )
+                meal_id = cursor.lastrowid
+                _write_items(conn, meal_id, items, "auto")
+                _recalculate(conn, meal_id)
+                meal = _meal_dict(conn, _get_active_meal(conn, meal_id), _meal_items(conn, meal_id))
         finally:
             conn.close()
-        meal = await quick_meal(QuickMeal(eaten_at=_parse_datetime(eaten_at), note="语音转写：" + text, items=items))
         return {"meal_id": meal["id"], "text": text, "items": meal["items"]}
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
         logger.warning("语音识别失败: %s", exc)
@@ -1023,150 +1186,7 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                     )
                 ]
             )
-            for item in sources:
-                raw = item if isinstance(item, dict) else item.model_dump()
-                if is_oil(raw):
-                    if raw.get("food_id") is not None:
-                        basis = conn.execute("SELECT * FROM foods WHERE id=?", (raw["food_id"],)).fetchone()
-                        if basis is not None:
-                            raw = {**raw, **{k: _number(raw.get("grams")) * _number(basis[k + "100"]) / 100 for k in ("kcal", "protein", "fat", "carb")}}
-                    if oil_mode == "manual":
-                        replacement.append(
-                            {
-                                **raw,
-                                "is_oil": True,
-                                "name_raw": raw.get("name_raw") or raw.get("name") or "烹调油",
-                                "name_norm": raw.get("name_norm")
-                                or raw.get("name_raw")
-                                or raw.get("name")
-                                or "烹调油",
-                                "method": raw.get("method") or "",
-                                **{
-                                    key: _number(raw.get(key))
-                                    for key in (
-                                        "grams",
-                                        "kcal",
-                                        "protein",
-                                        "fat",
-                                        "carb",
-                                        "confidence",
-                                    )
-                                },
-                                "manual": bool(raw.get("manual")),
-                                "rough": bool(raw.get("rough")),
-                            }
-                        )
-                    continue
-                if payload.items is None:
-                    replacement.append(raw)
-                    continue
-                food_id = raw.get("food_id")
-                food = (
-                    conn.execute("SELECT * FROM foods WHERE id=?", (food_id,)).fetchone()
-                    if food_id
-                    else None
-                )
-                grams = _number(raw.get("grams"))
-                pantry_id = raw.get("pantry_id")
-                if pantry_id is None:
-                    match = re.match(r"^__pantry__:(\d+):", raw.get("name_raw") or "")
-                    pantry_id = int(match.group(1)) if match else None
-                pantry = conn.execute("SELECT * FROM pantry WHERE id=?", (pantry_id,)).fetchone() if pantry_id else None
-                basis = food or pantry
-                name_raw = str(raw.get("name_raw") or raw.get("name") or (basis["name"] if basis else "未命名"))
-                if re.match(r"^__pantry__:\d+:", name_raw):
-                    name_raw = name_raw.split(":", 2)[2]
-                name_norm = str(raw.get("name_norm") or name_raw)
-                if food is not None:
-                    name_norm = food["name"]
-                override = raw.get("per100_override") if (basis is not None or raw.get("rough")) else None
-                if override is None and raw.get("override_per100_kcal") is not None:
-                    override = {k: raw.get("override_per100_" + k) for k in ("kcal", "protein", "fat", "carb")}
-                if basis is not None:
-                    kcal, protein, fat, carb = (grams * _number(basis[k + "100"]) / 100 for k in ("kcal", "protein", "fat", "carb"))
-                else:
-                    kcal, protein, fat, carb = (_number(raw.get(k)) for k in ("kcal", "protein", "fat", "carb"))
-                rough_match = rough.match_seed(conn, name_raw) if raw.get("rough") and basis is None else None
-                previous = conn.execute("SELECT * FROM items WHERE id=? AND meal_id=?", (raw.get("id"), meal_id)).fetchone() if raw.get("id") else None
-                rough_basis = (dict((k, previous["rough_per100_" + k]) for k in ("kcal", "protein", "fat", "carb"))
-                               if previous and previous["rough"] and previous["rough_per100_kcal"] is not None
-                               else rough.per100(name_raw, raw.get("method") or "", raw.get("rough_category")))
-                if rough_match:
-                    match_food = conn.execute("SELECT * FROM foods WHERE id=?", (rough_match["id"],)).fetchone()
-                    kcal, protein, fat, carb = (grams * _number(match_food[k + "100"]) / 100 for k in ("kcal", "protein", "fat", "carb"))
-                elif raw.get("rough") and basis is None:
-                    kcal, protein, fat, carb = (grams * rough_basis[k] / 100 for k in ("kcal", "protein", "fat", "carb"))
-                if override is not None:
-                    kcal, protein, fat, carb = (grams * _number(override.get(k)) / 100 for k in ("kcal", "protein", "fat", "carb"))
-                replacement.append(
-                    {
-                        **{f"override_per100_{k}": _number(override.get(k)) if override is not None else None for k in ("kcal", "protein", "fat", "carb")},
-                        **{f"rough_per100_{k}": rough_basis[k] if raw.get("rough") and basis is None else None for k in ("kcal", "protein", "fat", "carb")},
-                        "rough_match_food_id": rough_match["id"] if rough_match else None,
-                        "rough_match_name": rough_match["name"] if rough_match else None,
-                        "food_id": food_id,
-                        "name_raw": f"__pantry__:{pantry_id}:{name_raw}"
-                        if pantry_id
-                        else name_raw,
-                        "name_norm": name_norm,
-                        "grams": grams,
-                        "method": str(raw.get("method") or ""),
-                        "kcal": kcal,
-                        "protein": protein,
-                        "fat": fat,
-                        "carb": carb,
-                        "confidence": _number(raw.get("confidence")),
-                        "is_oil": False,
-                        "manual": bool(raw.get("manual")) if not (food_id is not None or pantry_id is not None or raw.get("rough")) else False,
-                        "user_edited": int(bool(raw.get("user_edited"))),
-                        "rough": bool(raw.get("rough") and basis is None),
-                        "rough_category": raw.get("rough_category") if raw.get("rough") and basis is None else None,
-                        "source_photo_id": raw.get("source_photo_id"),
-                    }
-                )
-            replacement = nutrition.derive_oil(conn, replacement, oil_mode)
-            with conn:
-                conn.execute("DELETE FROM items WHERE meal_id=?", (meal_id,))
-                conn.executemany(
-                    """INSERT INTO items
-                    (meal_id, food_id, name_raw, name_norm, grams, method, kcal, protein,
-                     fat, carb, confidence, is_oil, manual, rough, rough_category, rough_match_food_id, rough_match_name, rough_per100_kcal, rough_per100_protein, rough_per100_fat, rough_per100_carb, source_photo_id, user_edited, override_per100_kcal, override_per100_protein, override_per100_fat, override_per100_carb)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    [
-                        (
-                            meal_id,
-                            *(
-                                (int(bool(item.get(key))) if key == "user_edited" else item.get(key))
-                                for key in (
-                                    "food_id",
-                                    "name_raw",
-                                    "name_norm",
-                                    "grams",
-                                    "method",
-                                    "kcal",
-                                    "protein",
-                                    "fat",
-                                    "carb",
-                                    "confidence",
-                                    "is_oil",
-                                    "manual",
-                                    "rough",
-                                    "rough_category",
-                                    "rough_match_food_id",
-                                    "rough_match_name",
-                                    "rough_per100_kcal",
-                                    "rough_per100_protein",
-                                    "rough_per100_fat",
-                                    "rough_per100_carb",
-                                    "source_photo_id",
-                                    "user_edited",
-                                    "override_per100_kcal", "override_per100_protein", "override_per100_fat", "override_per100_carb",
-                                )
-                            ),
-                        )
-                        for item in replacement
-                    ],
-                )
+            _write_items(conn, meal_id, sources, oil_mode, preserve_existing=payload.items is None)
         item_rows = _meal_items(conn, meal_id)
         total_kcal = sum(_number(item["kcal"]) for item in item_rows)
         total_protein = sum(_number(item["protein"]) for item in item_rows)
