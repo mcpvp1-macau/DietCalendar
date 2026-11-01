@@ -582,9 +582,10 @@ async function searchMealPantry(q,seq) {
   if(seq!==state.pantrySeq||overlay.hidden||!results)return;
   results.items=data.items||[]; results.innerHTML=pantryRows(results.items,true)||'<span class="muted small">没有找到食物</span>';
 }
-function chooseMealPantry(f) {
+async function chooseMealPantry(f) {
   const grams=Number(f.default_g)||100, item={hasPer100:true,per100:Object.fromEntries(['kcal','protein','fat','carb'].map(k=>[k,Number(f[k+'100'])||0])),pantry_id:f.id,name_raw:f.name,name_norm:f.name,grams,method:'其他',manual:false,confidence:1,thumb_url:f.photo_key?'/api/media/'+encodeURIComponent(f.photo_key):''};
   for(const key of ['kcal','protein','fat','carb'])item[key]=(Number(f[key+'100'])||0)*grams/100;
+  if(state.page!=='meal') { const meal=await api('/api/meals/quick',json('POST',{items:[{pantry_id:f.id,grams}]})); hideOverlay(); await openMeal(meal.id); return; }
   mealEditVersion++; state.items.push(normalizeItem(item)); hideOverlay(); renderMeal();
 }
 async function searchFoods(q, seq) { const data=await api(`/api/foods/search?q=${encodeURIComponent(q)}&limit=20`); if(seq!==state.searchSeq||overlay.hidden||!overlay.querySelector('#food-results'))return; const results=overlay.querySelector('#food-results'); results.innerHTML=(data.items||[]).map((f,i)=>`<button class="food-result" data-food-index="${i}"><strong>${esc(f.name)}</strong><small>${esc(f.category || '未分类')} · ${kcal(f.kcal100)} kcal/100g · 默认 ${kcal(f.default_g)} g<br>按 100 g 数据换算</small></button>`).join('') || '没有找到食物'; results.foods=data.items||[]; }
@@ -961,7 +962,7 @@ document.addEventListener('click', event=>{
   if(action==='clear-imports-cancel') { view.querySelector('#imports-confirm').innerHTML=''; return; }
   if(action==='clear-imports-confirm') { run(async()=>{button.disabled=true; try {const result=await api('/api/imports',{method:'DELETE'}); await settings(); showNotice(`已清除 ${Number(result?.cleared)||0} 条导入记录（数据保留）`);} finally {if(button.isConnected)button.disabled=false;}}); return; }
   if(action==='expenditure-delete'||action==='weight-delete') { const type=action==='expenditure-delete'?'expenditure':'weight', date=state.date; run(async()=>{await api(`/api/${type}/${date}`,{method:'DELETE'});hideOverlay();await dayPage();showNotice('已删除');}); return; }
-  if(action==='add-meal') sheet('<div class="sheet-head"><h2>添加一餐</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><div class="entry-list"><button class="entry-row" data-action="photo"><span>📷</span><span>拍照识别</span></button><button class="entry-row" data-action="entry-food"><span>📚</span><span>从种子库选择</span></button><button class="entry-row" data-action="custom-food"><span>✏️</span><span>自定义餐</span></button><button class="entry-row" data-voice><span>🎤</span><span>按住说话</span></button></div><div class="voice-popup" hidden><div class="voice-wave"><span></span><span></span><span></span><span></span><span></span></div><div class="voice-time">0:00</div><div class="voice-hint">松开发送 · 上滑取消</div></div>');
+  if(action==='add-meal') sheet('<div class="sheet-head"><h2>添加一餐</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><div class="entry-list"><button class="entry-row" data-action="photo"><span>📷</span><span>拍照识别</span></button><button class="entry-row" data-action="entry-food"><span>📚</span><span>从种子库选择</span></button><button class="entry-row" data-action="entry-pantry"><span>📦</span><span>从储藏库选择</span></button><button class="entry-row" data-action="custom-food"><span>✏️</span><span>自定义餐</span></button><button class="entry-row" data-voice><span>🎤</span><span>按住说话</span></button></div><div class="voice-popup" hidden><div class="voice-wave"><span></span><span></span><span></span><span></span><span></span></div><div class="voice-time">0:00</div><div class="voice-hint">松开发送 · 上滑取消</div></div>');
   else if(action==='photo') choosePhotos();
   else if(action==='photo-add-more') choosePhotos(true);
   else if(action==='photo-submit') run(()=>submitPhotos(button));
@@ -989,6 +990,7 @@ document.addEventListener('click', event=>{
   else if(action==='food-library') foodSheet();
   else if(action==='entry-food') foodSheet();
   else if(action==='meal-pantry') mealPantrySheet();
+  else if(action==='entry-pantry') mealPantrySheet();
   else if(action==='meal-custom') { pantryForm(null,true); overlay.querySelector('#pantry-form').dataset.mealCustom='true'; overlay.querySelector('[data-action=custom-photo]').remove(); }
   else if(action==='create-food') createFoodForm();
   else if(action==='delete-ask') { document.querySelector('#delete-confirm').innerHTML='<div class="confirm-strip"><span>确定删除这一餐？</span><div class="row"><button data-action="delete-cancel">取消</button><button class="danger" data-action="delete-confirm">确定删除</button></div></div>'; }
