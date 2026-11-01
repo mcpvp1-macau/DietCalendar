@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # 开机自启：等待 Docker 就绪 → 拉起 dietcal 容器 → 拉起 local-whisper 转写服务。
 # 由 launchd（local.dietcal.stack）在登录时调用。
 set -uo pipefail
@@ -28,7 +28,7 @@ else
     log "whisper already listening, skip"
   else
     log "starting local-whisper"
-    nohup "$REPO/scripts/whisper_serve.sh" >>/tmp/dietcal-whisper.log 2>&1 &
+    nohup "$REPO/scripts/run-local-whisper.sh" >>/tmp/dietcal-whisper.log 2>&1 &
   fi
 fi
 

@@ -15,7 +15,7 @@ cat > "$PLIST" <<EOF
 	<string>local.dietcal.stack</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>$REPO/scripts/start_stack.sh</string>
+		<string>$REPO/scripts/start-dietcalendar.sh</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
@@ -33,7 +33,7 @@ cat > "$PLIST" <<EOF
 </dict>
 </plist>
 EOF
-chmod +x "$REPO/scripts/start_stack.sh" "$REPO/scripts/whisper_serve.sh"
+chmod +x "$REPO/scripts/start-dietcalendar.sh" "$REPO/scripts/run-local-whisper.sh"
 echo "已生成（未加载）：$PLIST"
 echo "加载命令：launchctl bootstrap gui/\$(id -u) \"$PLIST\""
 echo "查看状态：launchctl print gui/\$(id -u)/local.dietcal.stack | head -20"
