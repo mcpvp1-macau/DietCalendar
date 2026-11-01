@@ -1,11 +1,11 @@
 #!/bin/bash
-# 手动启动全栈（排障用）。开机自启走 ~/Library/Application Support/eatlog/autostart-runner.sh，
+# 手动启动全栈（排障用）。开机自启走 ~/Library/Application Support/DietCalendar/autostart-runner.sh，
 # 两份逻辑一致，改动要同步。
 set -uo pipefail
 export PATH="/usr/local/bin:/opt/homebrew/bin:$HOME/.docker/bin:/usr/bin:/bin"
 
-REPO="$HOME/Documents/eatlog/app"
-HIGH="$HOME/Library/Application Support/eatlog"
+REPO="$HOME/Documents/DietCalendar/app"
+HIGH="$HOME/Library/Application Support/DietCalendar"
 log() { printf '[%s] %s\n' "$(date '+%F %T')" "$*"; }
 
 for i in $(seq 1 60); do
