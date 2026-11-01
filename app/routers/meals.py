@@ -89,12 +89,13 @@ def _meal_items(conn: Any, meal_id: int) -> list[Any]:
     return conn.execute(
         f"""SELECT items.*, COALESCE(foods.category, pantry.category, '') AS category,
                   pantry.photo_key AS pantry_photo_key, {pantry_source} AS resolved_pantry_id,
-                  CASE WHEN foods.id IS NOT NULL THEN foods.kcal100 ELSE pantry.kcal100 END AS basis_kcal,
-                  CASE WHEN foods.id IS NOT NULL THEN foods.protein100 ELSE pantry.protein100 END AS basis_protein,
-                  CASE WHEN foods.id IS NOT NULL THEN foods.fat100 ELSE pantry.fat100 END AS basis_fat,
-                  CASE WHEN foods.id IS NOT NULL THEN foods.carb100 ELSE pantry.carb100 END AS basis_carb
+                  COALESCE(foods.kcal100, pantry.kcal100, rough_food.kcal100, items.rough_per100_kcal) AS basis_kcal,
+                  COALESCE(foods.protein100, pantry.protein100, rough_food.protein100, items.rough_per100_protein) AS basis_protein,
+                  COALESCE(foods.fat100, pantry.fat100, rough_food.fat100, items.rough_per100_fat) AS basis_fat,
+                  COALESCE(foods.carb100, pantry.carb100, rough_food.carb100, items.rough_per100_carb) AS basis_carb
            FROM items LEFT JOIN foods ON foods.id=items.food_id
            LEFT JOIN pantry ON {pantry_join}
+           LEFT JOIN foods AS rough_food ON rough_food.id=items.rough_match_food_id AND items.rough=1
            WHERE items.meal_id=? ORDER BY items.id""",
         (meal_id,),
     ).fetchall()
@@ -118,7 +119,7 @@ def _meal_dict(conn: Any, row: Any, item_rows: list[Any]) -> dict[str, Any]:
         if pantry_id is None and pantry_match:
             pantry_id = int(pantry_match.group(1))
         item["pantry_id"] = pantry_id
-        item["hasPer100"] = bool(item.get("food_id") is not None or pantry_id is not None)
+        item["hasPer100"] = bool(item.get("food_id") is not None or pantry_id is not None or item.get("rough"))
         item["per100"] = {k: _number(v) for k, v in basis.items()} if item["hasPer100"] else None
         photo_key = item.pop("pantry_photo_key", None)
         item["thumb_url"] = "/api/media/" + str(photo_key).lstrip("/") if photo_key else None
@@ -339,8 +340,8 @@ def _recalculate(conn, meal_id):
 def _insert_item(conn, meal_id, item, photo_id):
     raw = str(item.get("name_raw") or item.get("name") or "未命名")
     conn.execute(
-        """INSERT INTO items (meal_id,food_id,name_raw,name_norm,grams,method,kcal,protein,fat,carb,is_oil,confidence,rough,rough_category,rough_match_food_id,rough_match_name,user_edited,source_photo_id)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)""",
+        """INSERT INTO items (meal_id,food_id,name_raw,name_norm,grams,method,kcal,protein,fat,carb,is_oil,confidence,rough,rough_category,rough_match_food_id,rough_match_name,rough_per100_kcal,rough_per100_protein,rough_per100_fat,rough_per100_carb,user_edited,source_photo_id)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)""",
         (
             meal_id,
             item.get("food_id"),
@@ -355,6 +356,7 @@ def _insert_item(conn, meal_id, item, photo_id):
             item.get("category") if item.get("rough") else None,
             item.get("rough_match_food_id") if item.get("rough") else None,
             item.get("rough_match_name") if item.get("rough") else None,
+            *[(item.get("per100") or rough.per100(raw, item.get("method") or "", item.get("category"))).get(k) if item.get("rough") else None for k in ("kcal", "protein", "fat", "carb")],
             photo_id,
         ),
     )
@@ -916,7 +918,8 @@ async def replace_meal_item(meal_id: int, item_id: int, payload: ItemIn) -> Meal
         raw_name = f"__pantry__:{source_id}:{basis['name']}" if table == "pantry" else basis["name"]
         with conn:
             conn.execute("""UPDATE items SET food_id=?, name_raw=?, name_norm=?, kcal=?, protein=?,
-                         fat=?, carb=?, manual=?, rough=0, rough_category=NULL, rough_match_food_id=NULL, rough_match_name=NULL, confidence=1, user_edited=1
+                         fat=?, carb=?, manual=?, rough=0, rough_category=NULL, rough_match_food_id=NULL, rough_match_name=NULL, rough_per100_kcal=NULL, rough_per100_protein=NULL,
+                         rough_per100_fat=NULL, rough_per100_carb=NULL, confidence=1, user_edited=1
                          WHERE id=? AND meal_id=?""",
                          (payload.food_id, raw_name, basis["name"],
                           *(grams * _number(basis[k + "100"]) / 100 for k in ("kcal", "protein", "fat", "carb")),
@@ -1030,8 +1033,18 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                 else:
                     kcal, protein, fat, carb = (_number(raw.get(k)) for k in ("kcal", "protein", "fat", "carb"))
                 rough_match = rough.match_seed(conn, name_raw) if raw.get("rough") and not raw.get("manual") and basis is None else None
+                previous = conn.execute("SELECT * FROM items WHERE id=? AND meal_id=?", (raw.get("id"), meal_id)).fetchone() if raw.get("id") else None
+                rough_basis = (dict((k, previous["rough_per100_" + k]) for k in ("kcal", "protein", "fat", "carb"))
+                               if previous and previous["rough"] and previous["rough_per100_kcal"] is not None
+                               else rough.per100(name_raw, raw.get("method") or "", raw.get("rough_category")))
+                if rough_match:
+                    match_food = conn.execute("SELECT * FROM foods WHERE id=?", (rough_match["id"],)).fetchone()
+                    kcal, protein, fat, carb = (grams * _number(match_food[k + "100"]) / 100 for k in ("kcal", "protein", "fat", "carb"))
+                elif raw.get("rough") and not raw.get("manual") and basis is None:
+                    kcal, protein, fat, carb = (grams * rough_basis[k] / 100 for k in ("kcal", "protein", "fat", "carb"))
                 replacement.append(
                     {
+                        **{f"rough_per100_{k}": rough_basis[k] if raw.get("rough") and not raw.get("manual") and basis is None else None for k in ("kcal", "protein", "fat", "carb")},
                         "rough_match_food_id": rough_match["id"] if rough_match else None,
                         "rough_match_name": rough_match["name"] if rough_match else None,
                         "food_id": food_id,
@@ -1060,8 +1073,8 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                 conn.executemany(
                     """INSERT INTO items
                     (meal_id, food_id, name_raw, name_norm, grams, method, kcal, protein,
-                     fat, carb, confidence, is_oil, manual, rough, rough_category, rough_match_food_id, rough_match_name, source_photo_id, user_edited)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                     fat, carb, confidence, is_oil, manual, rough, rough_category, rough_match_food_id, rough_match_name, rough_per100_kcal, rough_per100_protein, rough_per100_fat, rough_per100_carb, source_photo_id, user_edited)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     [
                         (
                             meal_id,
@@ -1084,6 +1097,10 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                                     "rough_category",
                                     "rough_match_food_id",
                                     "rough_match_name",
+                                    "rough_per100_kcal",
+                                    "rough_per100_protein",
+                                    "rough_per100_fat",
+                                    "rough_per100_carb",
                                     "source_photo_id",
                                     "user_edited",
                                 )

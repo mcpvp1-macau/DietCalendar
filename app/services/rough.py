@@ -55,17 +55,25 @@ def match_seed(conn, name: str):
     return matches[0] if len(matches) == 1 else None
 
 
-def estimate(name: str, grams: float, method: str, conn=None) -> dict:
-    category = classify(name)
+def per100(name: str, method: str, category: str | None = None) -> dict[str, float]:
+    category = category if category in CATEGORY_DEFAULTS else classify(name)
     factor = METHOD_FACTORS.get(method, 1.0)
     if category in {"油炸", "甜点", "饮品", "汤粥"}:
         factor = 1.0
     elif method == "炒" and re.search(r"饭|面|粉", name):
         factor = 1.05
     values = CATEGORY_DEFAULTS[category]
-    kcal = Decimal(str(values["kcal"] * grams / 100 * factor))
+    return {key: value * factor for key, value in values.items()}
+
+
+def estimate(name: str, grams: float, method: str, conn=None) -> dict:
+    category = classify(name)
+    values = CATEGORY_DEFAULTS[category]
+    basis = per100(name, method, category)
+    factor = basis["kcal"] / values["kcal"]
+    kcal = Decimal(str(basis["kcal"] * grams / 100))
     match = match_seed(conn, name) if conn is not None else None
     return {"rough_match_food_id": match["id"] if match else None, "rough_match_name": match["name"] if match else None, "category": category, "kcal": float((kcal / 5).quantize(Decimal("1"), rounding=ROUND_HALF_UP) * 5),
             "protein": round(values["protein"] * grams / 100, 1),
             "fat": round(values["fat"] * grams / 100 * factor, 1),
-            "carb": round(values["carb"] * grams / 100, 1), "factor": factor}
+            "carb": round(values["carb"] * grams / 100, 1), "factor": factor, "per100": basis}

@@ -22,7 +22,7 @@ def _db_path() -> Path:
 
 
 DB_PATH = _db_path()
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS foods (
@@ -208,6 +208,13 @@ def init_db() -> None:
                 conn.execute("ALTER TABLE items ADD COLUMN rough_match_food_id INTEGER")
             if "rough_match_name" not in item_columns:
                 conn.execute("ALTER TABLE items ADD COLUMN rough_match_name TEXT")
+            from app.services import rough
+            for key in ("kcal", "protein", "fat", "carb"):
+                if "rough_per100_" + key not in item_columns:
+                    conn.execute(f"ALTER TABLE items ADD COLUMN rough_per100_{key} REAL")
+            for item in conn.execute("SELECT * FROM items WHERE rough=1 AND rough_per100_kcal IS NULL").fetchall():
+                basis = rough.per100(item["name_raw"], item["method"], item["rough_category"])
+                conn.execute("UPDATE items SET rough_per100_kcal=?, rough_per100_protein=?, rough_per100_fat=?, rough_per100_carb=? WHERE id=?", (*basis.values(), item["id"]))
             conn.execute("""CREATE TABLE IF NOT EXISTS pantry_photos (
                 id INTEGER PRIMARY KEY, pantry_id INTEGER NOT NULL REFERENCES pantry(id) ON DELETE CASCADE,
                 photo_key TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('label','product')),

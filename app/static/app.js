@@ -361,7 +361,7 @@ function renderMeal() {
   });
 }
 function hidesMethod(i) { return i.is_oil === true || i.category === '油/调味'; }
-function mealItemsPayload() { return state.items.map(i=>{const v=itemValues(i), item={name_raw:i.name_raw,name_norm:i.name_norm,grams:Number(i.grams)||0,method:hidesMethod(i) ? '其他' : (i.method || '其他'),manual:!!i.manual,user_edited:!!(i.user_edited || i.userModified),rough:!!i.rough,rough_category:i.rough_category,is_oil:!!i.is_oil,confidence:i.confidence,kcal:v.kcal,protein:v.protein,fat:v.fat,carb:v.carb}; if(i.source_photo_id!=null)item.source_photo_id=i.source_photo_id; if(i.food_id!=null)item.food_id=i.food_id; if(i.pantry_id!=null)item.pantry_id=i.pantry_id; return item;}); }
+function mealItemsPayload() { return state.items.map(i=>{const v=itemValues(i), item={id:i.id,name_raw:i.name_raw,name_norm:i.name_norm,grams:Number(i.grams)||0,method:hidesMethod(i) ? '其他' : (i.method || '其他'),manual:!!i.manual,user_edited:!!(i.user_edited || i.userModified),rough:!!i.rough,rough_category:i.rough_category,is_oil:!!i.is_oil,confidence:i.confidence,kcal:v.kcal,protein:v.protein,fat:v.fat,carb:v.carb}; if(i.source_photo_id!=null)item.source_photo_id=i.source_photo_id; if(i.food_id!=null)item.food_id=i.food_id; if(i.pantry_id!=null)item.pantry_id=i.pantry_id; return item;}); }
 async function saveMethod(mealId, oilMode, notice) {
   if(state.page!=='meal' || String(state.meal?.id)!==String(mealId))return;
   if(methodSaving){clearTimeout(methodTimer);methodTimer=setTimeout(()=>saveMethod(mealId,oilMode,notice),500);return;}

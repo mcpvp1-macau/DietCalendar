@@ -63,7 +63,7 @@ def test_patch_persists_rough_and_manual_overrides(tmp_path, monkeypatch):
         result = client.patch(url, json={"items": [item]}).json()
         assert result["items"][0]["rough"]
         assert result["items"][0]["rough_category"] == "混合菜品"
-        assert result["est_kcal_low"] == pytest.approx(205 * 0.7)
+        assert result["est_kcal_low"] == pytest.approx(207 * 0.7)
         assert client.get(url).json()["items"][0]["rough"]
         item.update(manual=True, kcal=333)
         result = client.patch(url, json={"items": [item]}).json()
@@ -124,4 +124,28 @@ def test_rough_match_persists_through_patch(tmp_path, monkeypatch):
         saved = client.get(f'/api/meals/{meal_id}').json()['items'][0]
         assert saved['rough_match_name'] == '米饭'
         assert saved['rough_match_food_id'] is not None
-        assert saved['kcal'] == 150
+        assert saved['hasPer100'] is True
+        assert saved['per100']['kcal'] == pytest.approx(116.7)
+        assert saved['kcal'] == pytest.approx(116.7)
+
+
+def test_unmatched_rough_basis_survives_patch(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "basis.db")
+    monkeypatch.setattr(settings, "app_secret", "test-secret")
+    monkeypatch.setattr(settings, "passcode", "2580")
+    with TestClient(app) as client:
+        client.post("/login", data={"passcode": "2580"})
+        conn = db.connect()
+        with conn:
+            meal_id = conn.execute("INSERT INTO meals (eaten_at, slot, status, oil_mode) VALUES ('2026-01-01T12:00:00', 'lunch', 'ready', 'off')").lastrowid
+        conn.close()
+        url = f"/api/meals/{meal_id}"
+        item = {"name_raw": "不存在的凉拌菜", "grams": 120, "method": "炒", "rough": True, "rough_category": "凉菜"}
+        saved = client.patch(url, json={"items": [item]}).json()["items"][0]
+        assert saved["hasPer100"] and saved["per100"]["kcal"] == pytest.approx(92)
+        assert saved["kcal"] == pytest.approx(110.4)
+        monkeypatch.setitem(rough.CATEGORY_DEFAULTS["凉菜"], "kcal", 500)
+        saved["grams"] = 240
+        updated = client.patch(url, json={"items": [saved]}).json()["items"][0]
+        assert updated["per100"]["kcal"] == pytest.approx(92)
+        assert updated["kcal"] == pytest.approx(220.8)
