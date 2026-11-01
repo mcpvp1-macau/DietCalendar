@@ -5,7 +5,9 @@ FOOD_ALIASES = {
     '青菜': ['小白菜', '上海青', '油菜'], '白菜': ['大白菜', '小白菜'],
     '西红柿': ['番茄'], '土豆': ['马铃薯'], '地瓜': ['红薯'],
     '鸡胸': ['鸡胸肉'], '牛奶': ['纯牛奶', '全脂牛奶'],
-    '黄咖喱': ['黄咖喱酱'], '咖喱': ['黄咖喱酱'],
+    '黄咖喱': ['黄咖喱酱'], '咖喱': ['黄咖喱酱'], '咖喱酱': ['黄咖喱酱'],
+    '黄瓜': ['黄瓜'], '大黄瓜': ['黄瓜'], '小黄瓜': ['黄瓜'],
+    '鹰嘴豆': ['鹰嘴豆（熟）'], '虾仁': ['虾仁（熟）'],
     '酸奶': ['原味酸奶'], '米饭': ['白米饭', '大米饭'], '瘦肉': ['猪里脊'],
 }
 
@@ -43,13 +45,13 @@ def normalize_voice_name(name, conn=None):
 def match_voice_food(conn, raw):
     from app.services.nutrition import match_food, normalize_name
 
-    name = normalize_voice_name(raw, conn)
+    name = normalize_voice_name(raw, conn) or ""
     def scored(query):
         row, score, how, state = match_food(conn, query)
         if row:
             candidate, query_norm = normalize_name(row['name']), normalize_name(query)
             # Exact database aliases and the explicit synonym table are valid names.
-            allowed = {normalize_name(v) for v in FOOD_ALIASES.get(query, [])}
+            allowed = {normalize_name(v) for v in FOOD_ALIASES.get(query or '', [])}
             if query_norm in candidate and candidate not in allowed:
                 extra = candidate.replace(query_norm, '', 1)
                 if len(extra) >= 2 and re.sub(r'[炒蒸熟生煮煎炸烤]', '', extra):
@@ -57,9 +59,16 @@ def match_voice_food(conn, raw):
         return row, score, how, state
 
     best = scored(name)
+    allowed_aliases = {normalize_name(v) for v in FOOD_ALIASES.get(name, [])}
     if best[1] < 0.75:
         for alias in FOOD_ALIASES.get(name, []):
             candidate = scored(alias)
             if candidate[1] > best[1]:
                 best = candidate
+    # An explicit synonym entry is authoritative: accept the database row even
+    # when the fuzzy score is low (e.g. 黄咖喱 -> 黄咖喱酱).
+    if best[0] is not None and allowed_aliases:
+        row_name = normalize_name(best[0]['name'])
+        if row_name in allowed_aliases:
+            best = (best[0], max(best[1], 0.9), best[2], best[3])
     return best

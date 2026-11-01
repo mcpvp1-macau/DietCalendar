@@ -18,28 +18,57 @@ def normalize_transcript(text):
     return _simplifier.convert(text).replace("脱汁牛奶", "脱脂牛奶")
 
 
-PANTRY_HINTS = ("家里的", "家里有", "家里买", "我有的", "我买的", "储藏库", "自己买", "自己做的", "家里")
+PANTRY_HINTS = ("家里的", "家里有", "家里买", "我有的", "我买的", "储藏库", "自己买", "自己做的", "家里",
+                "加你的", "加的你的", "你的", "我加的", "收藏的", "存的", "库存的")
+
+# Words that introduce a food clause even without punctuation or a recorded pause.
+CLAUSE_SPLITTERS = ("还吃了", "又吃了", "吃了", "喝了", "加上", "加上了", "还有", "以及", "然后")
+
+
+def _split_clauses(text, soft=False):
+    """Split into (clause, separator) pairs without losing conjunction carriers."""
+    pieces = re.split(r'([，,。；;、]|还有|以及|和)', text)
+    clauses = []
+    for piece in pieces:
+        if not piece:
+            continue
+        if re.fullmatch(r'[，,。；;、]', piece) or piece in ("还有", "以及", "和"):
+            clauses.append(("SEP", piece))
+            continue
+        if soft:
+            for part in re.split('(' + '|'.join(CLAUSE_SPLITTERS) + ')', piece):
+                if not part:
+                    continue
+                clauses.append(("SEP", part) if part in CLAUSE_SPLITTERS else ("TEXT", part))
+        else:
+            clauses.append(("TEXT", piece))
+    return clauses
 
 
 def apply_pantry_intent(text, items):
-    # Punctuation starts a new scope; conjunctions carry the preceding intent.
-    # STT may omit a pause after a measured quantity, e.g. 大虾仁100克米饭。
+    # STT often emits a single run-on sentence: use eating verbs and quantifiers
+    # as soft clause boundaries in addition to punctuation and conjunctions.
     text = re.sub(r'([0-9零一二两三四五六七八九十百半]+(?:毫升|千克|公斤|克|斤))(?!(?:和|以及|还有))(?=[\u4e00-\u9fff])', r'\1，', text)
-    segments = re.split(r'([，,。；;、]|还有|以及|和)', text)
+    if not re.search(r'[，,。；;、]', text):
+        text = re.sub(r'(还吃了|吃了|喝了|加上|又吃了|加上了)', r'，\1', text)
+    # Punctuation starts a new scope; conjunctions carry the preceding intent.
+    text = re.sub(r'([0-9零一二两三四五六七八九十百半]+(?:毫升|千克|公斤|克|斤))(?!(?:和|以及|还有))(?=[\u4e00-\u9fff])', r'\1，', text)
     spans = []
     pantry = False
-    for segment in segments:
-        if re.fullmatch(r'[，,。；;、]', segment or ''):
+    for kind, segment in _split_clauses(text, soft=True):
+        if kind == "SEP":
+            if segment in ("和", "以及", "还有"):
+                continue
             pantry = False
-            continue
-        if segment in ('还有', '以及', '和'):
             continue
         if re.search(r'再吃|还吃|又吃', segment):
             pantry = False
         hint_positions = [segment.find(h) for h in PANTRY_HINTS if h in segment]
         if hint_positions:
             pos = min(hint_positions)
-            spans.append((segment[:pos], pantry))
+            head = segment[:pos]
+            tail_marked = pos > 0
+            spans.append((head, _segment_hinted(head) or tail_marked))
             pantry = True
             segment = segment[pos:]
         spans.append((segment, pantry))
@@ -49,9 +78,36 @@ def apply_pantry_intent(text, items):
         # Models sometimes expand a spoken short name (e.g. 鸡蛋 -> 水煮鸡蛋).
         if not matches and len(name) >= 2:
             matches = [(2, intent) for segment, intent in spans if name[-2:] in segment]
+        # A marked clause ("...也是加你的") qualifies foods in that clause whether the
+        # marker sits before or after the food name.
+        # Clause carries a trailing marker: "这个虾仁也是加你的".
+        if any((name in segment or (len(name) >= 2 and name[-2:] in segment))
+               and _segment_marked(segment) for segment, _ in spans):
+            item['source'] = 'pantry'
+            item.pop('pantry_id', None)
+            continue
         item['source'] = 'pantry' if matches and matches[0][1] else 'seed'
         item.pop('pantry_id', None)
     return items
+
+
+def _segment_marked(segment):
+    """True when the pantry marker follows a food name inside this clause."""
+    positions = [segment.find(h) for h in PANTRY_HINTS if h in segment]
+    return bool(positions) and min(positions) > 0
+
+
+def _segment_hinted(segment, preceded_by_food=False):
+    """True when the clause carries a pantry marker.
+
+    A marker placed before the food ("储藏库的大虾仁") counts only when the clause
+    starts with it; a marker after the food ("这个虾仁也是加你的") always counts.
+    """
+    positions = [segment.find(h) for h in PANTRY_HINTS if h in segment]
+    if not positions:
+        return False
+    pos = min(positions)
+    return pos > 0 or not preceded_by_food
 
 async def parse(text, pantry):
     async with httpx.AsyncClient(timeout=90, trust_env=False) as client:
