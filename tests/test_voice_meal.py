@@ -125,3 +125,43 @@ def test_voice_oil_requires_spoken_method(tmp_path, monkeypatch, transcript, met
         assert any(item['is_oil'] for item in items) is oil
         if oil:
             assert items[-1]['grams'] == (15 if method == '炸' else 8)
+
+
+def test_voice_corrections_and_conditional_modifiers(tmp_path, monkeypatch):
+    from app.services.food_aliases import correct_voice_name, normalize_voice_name, match_voice_food
+    monkeypatch.setattr(db, 'DB_PATH', tmp_path / 'corrections.db')
+    db.init_db()
+    conn = db.connect()
+    try:
+        for raw, expected in [('樱嘴豆', '鹰嘴豆'), ('鷹嘴豆', '鹰嘴豆'), ('营嘴豆', '鹰嘴豆'),
+                              ('黄咖哩', '黄咖喱'), ('咖哩', '咖喱'), ('西蓝花', '西兰花')]:
+            assert correct_voice_name(raw) == expected
+        assert correct_voice_name('樱嘴豆沙拉') == '樱嘴豆沙拉'
+        for raw, expected in [('大黄瓜', '黄瓜'), ('三个鸡蛋', '鸡蛋'), ('一碗虾仁', '虾仁')]:
+            assert normalize_voice_name(raw, conn) == expected
+        assert normalize_voice_name('大神秘食物', conn) == '大神秘食物'
+        assert match_voice_food(conn, '樱嘴豆')[1] >= .75
+    finally:
+        conn.close()
+
+
+def test_voice_filters_model_noise(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, 'DB_PATH', tmp_path / 'filter.db')
+    monkeypatch.setattr(settings, 'app_secret', 'test-secret')
+    monkeypatch.setattr(settings, 'passcode', '2580')
+
+    async def transcribe(self, *args, **kwargs):
+        return httpx.Response(200, json={'text': '加了三个鸡蛋，佐的一点点盐，计算一下'}, request=httpx.Request('POST', 'http://stt'))
+
+    async def parse(text, pantry):
+        return {'items': [{'name': name, 'grams': 100} for name in
+                          ['三个鸡蛋', '加你的', '佐的', '计算一下', '这个', '那个', '差不多', '还有', '吃了', '喝的', '', '盐', '123', '这是很长很长的识别噪声文字']]}
+
+    monkeypatch.setattr(httpx.AsyncClient, 'post', transcribe)
+    monkeypatch.setattr(voice_meal, 'parse', parse)
+    with TestClient(app) as client:
+        client.post('/login', data={'passcode': '2580'})
+        response = client.post('/api/meals/voice', files={'audio': ('voice.wav', b'audio', 'audio/wav')})
+        assert response.status_code == 200
+        assert [item['name_raw'] for item in response.json()['items']] == ['鸡蛋']
+        assert len(response.json()['warnings']) == 1

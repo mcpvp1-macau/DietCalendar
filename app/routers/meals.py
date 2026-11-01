@@ -678,8 +678,21 @@ async def voice_meal(audio: UploadFile = File(...), eaten_at: str | None = Form(
             parsed = await voice.parse(voice.normalize_transcript(text), pantry)
             items = []
             warnings = []
+            filtered = []
             for item in parsed["items"]:
-                name = str(item.get("name", "")).strip()
+                raw_name = str(item.get("name") or "").strip()
+                if len(raw_name) <= 1 or raw_name.isdigit() or raw_name in {"加你的", "佐的", "计算一下", "这个", "那个", "差不多", "还有", "吃了", "喝的"}:
+                    continue
+                name = normalize_voice_name(raw_name, conn)
+                if len(name) <= 1 or name.isdigit():
+                    continue
+                if len(name) > 8 and match_voice_food(conn, name)[1] < 0.75:
+                    warning = f"忽略疑似识别噪声「{raw_name}」"
+                    warnings.append(warning)
+                    logger.warning(warning)
+                    continue
+                item["name"] = name
+                filtered.append(item)
                 grams = float(item.get("grams") or 100)
                 if not name or not 0 < grams <= 10000:
                     raise ValueError("食物或份量无效")
@@ -707,6 +720,9 @@ async def voice_meal(audio: UploadFile = File(...), eaten_at: str | None = Form(
                     estimate = rough.estimate(name, grams, method, conn)
                     items.append({"name_raw": name, "grams": grams, "method": method,
                                   "rough": True, "rough_category": estimate["category"], "no_auto_oil": no_auto_oil})
+            parsed["items"] = filtered
+            if not items:
+                raise ValueError("未识别到食物")
             when = _parse_datetime(eaten_at) or datetime.now()
             with conn:
                 cursor = conn.execute(
