@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse
 
 from app import db
 from app.auth import require_user
-from app.schemas import ItemIn, ItemOut, MealOut, MealPatch, QuickMeal, PhotoRole, PhotoOut
+from app.schemas import ItemIn, ItemOut, MealOut, MealPatch, QuickMeal, QuickItem, PhotoRole, PhotoOut
 from app.services import nutrition, rough, storage, vision
 
 
@@ -500,6 +500,55 @@ async def create_meal(
         conn.close()
     background_tasks.add_task(_process_meal, meal_id, photo_key)
     return {"id": meal_id, "status": "pending"}
+
+
+@router.post("/api/meals/voice", dependencies=[Depends(require_user)])
+async def voice_meal(audio: UploadFile = File(...), eaten_at: str | None = Form(None)):
+    import httpx
+    from app.services import voice_meal as voice
+    data = await audio.read(20 * 1024 * 1024 + 1)
+    if not data or len(data) > 20 * 1024 * 1024:
+        raise HTTPException(422, "录音为空或过大")
+    try:
+        async with httpx.AsyncClient(timeout=12, trust_env=False) as client:
+            result = await client.post(os.environ.get("STT_URL", "http://host.docker.internal:8791") + "/transcribe", files={"audio": (audio.filename or "voice.webm", data, audio.content_type or "audio/webm")})
+            result.raise_for_status()
+            text = result.json()["text"].strip()
+        if not text:
+            raise ValueError("没有听到语音")
+        conn = db.connect()
+        try:
+            pantry = [dict(row) for row in conn.execute("SELECT id,name,alias FROM pantry")]
+            parsed = await voice.parse(text, pantry)
+            items = []
+            for item in parsed["items"]:
+                name = str(item.get("name", "")).strip()
+                grams = float(item.get("grams") or 100)
+                if not name or not 0 < grams <= 10000:
+                    raise ValueError("食物或份量无效")
+                method = str(item.get("method") or "其他")
+                record = None
+                if item.get("source") == "pantry":
+                    record = conn.execute("SELECT id FROM pantry WHERE id=?", (item.get("pantry_id"),)).fetchone()
+                    if not record:
+                        record = conn.execute("SELECT id FROM pantry WHERE name=? OR instr(name,?)>0 LIMIT 1", (name, name)).fetchone()
+                    if record:
+                        items.append(QuickItem(pantry_id=record["id"], grams=grams, method=method))
+                        continue
+                else:
+                    record = rough.match_seed(conn, name)
+                    if record:
+                        items.append(QuickItem(food_id=record["id"], grams=grams, method=method))
+                        continue
+                estimate = rough.estimate(name, grams, method, conn)
+                items.append(QuickItem(name=name, grams=grams, method=method, **{k:estimate[k] for k in ("kcal", "protein", "fat", "carb")}))
+        finally:
+            conn.close()
+        meal = await quick_meal(QuickMeal(eaten_at=_parse_datetime(eaten_at), note="语音转写：" + text, items=items))
+        return {"meal_id": meal["id"], "text": text, "items": meal["items"]}
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        logger.warning("语音识别失败: %s", exc)
+        raise HTTPException(503, "语音识别失败，请检查本地服务后重试") from exc
 
 
 @router.get("/api/meals")
