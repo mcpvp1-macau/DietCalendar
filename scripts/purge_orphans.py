@@ -2,7 +2,7 @@
 """Preview or purge historical soft deletions and unreferenced photo files.
 
 Stop writers before --apply: the database commit precedes filesystem deletion.
-DATA_DIR defaults to ~/Documents/饮食数据 (outside the repo).
+DATA_DIR defaults to ~/Documents/eatlog/data (outside the repo).
 """
 import argparse
 import os
@@ -10,7 +10,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-DATA_DIR = Path(os.environ.get('DATA_DIR', Path.home() / 'Documents/饮食数据'))
+DATA_DIR = Path(os.environ.get('DATA_DIR', Path.home() / 'Documents/eatlog/data'))
 
 
 def family(key):

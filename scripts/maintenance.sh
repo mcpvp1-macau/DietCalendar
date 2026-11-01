@@ -3,7 +3,7 @@
 exec 2>&1
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
-DATA_DIR="${DATA_DIR:-$HOME/Documents/饮食数据}"
+DATA_DIR="${DATA_DIR:-$HOME/Documents/eatlog/data}"
 DB="$DATA_DIR/dietcal.db"
 
 docker_available() {

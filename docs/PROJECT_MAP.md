@@ -20,7 +20,7 @@
 │  │   127.0.0.1:8790 → 容器内 8000                          │ │
 │  │   内存上限 1 GB，常驻约 57 MB                            │ │
 │  │   FastAPI + 静态前端 + SQLite                            │ │
-│  │   数据卷：~/Documents/饮食数据 → /data                                 │ │
+│  │   数据卷：~/Documents/eatlog/data → /data                                 │ │
 │  └───────┬─────────────────────────────┬───────────────────┘ │
 │          │ host.docker.internal:11434  │ host.docker.internal:8791
 │  ┌───────▼─────────────┐   ┌───────────▼─────────────────┐   │
@@ -64,8 +64,8 @@
 
 ## 三、仓库文件表
 
-仓库根：`~/Documents/DietCalendar`（约 4 MB，纯代码和文档）
-数据根：`~/Documents/饮食数据`（20 MB，数据库 + 照片 + 备份，不在仓库里）
+仓库根：`~/Documents/eatlog/app`（约 4 MB，纯代码和文档）
+数据根：`~/Documents/eatlog/data`（20 MB，数据库 + 照片 + 备份，不在仓库里）
 
 ### 3.1 后端代码 `app/`
 
@@ -112,14 +112,14 @@
 | `styles.css` | 全部样式：主题变量、吸顶、构成卡、日历 |
 | `sw.js` | Service Worker，缓存名由 css+js 哈希生成 |
 
-### 3.3 数据 `~/Documents/饮食数据/`（不在仓库里，不进 git）
+### 3.3 数据 `~/Documents/eatlog/data/`（不在仓库里，不进 git）
 
 | 路径 | 内容 |
 |---|---|
-| `~/Documents/饮食数据/dietcal.db` | SQLite 主库：meals / items / foods / pantry / pantry_photos / meal_photos / expenditure / weight |
-| `~/Documents/饮食数据/photos/YYYY/MM/DD/` | 每张照片 4 个文件：`x.jpg`(展示) `x_t.jpg`(缩略) `x_vlm.jpg`(模型输入) `x_orig.jpg`(原图) |
-| `~/Documents/饮食数据/backups/` | 手动 ZIP 备份（db + photos + manifest） |
-| `~/Documents/饮食数据/dietcal.db.pre-t186` | 最后一次数据校正前的库，唯一保留的备份 |
+| `~/Documents/eatlog/data/dietcal.db` | SQLite 主库：meals / items / foods / pantry / pantry_photos / meal_photos / expenditure / weight |
+| `~/Documents/eatlog/data/photos/YYYY/MM/DD/` | 每张照片 4 个文件：`x.jpg`(展示) `x_t.jpg`(缩略) `x_vlm.jpg`(模型输入) `x_orig.jpg`(原图) |
+| `~/Documents/eatlog/data/backups/` | 手动 ZIP 备份（db + photos + manifest） |
+| `~/Documents/eatlog/data/dietcal.db.pre-t186` | 最后一次数据校正前的库，唯一保留的备份 |
 
 ### 3.4 脚本 `scripts/`
 
@@ -214,7 +214,7 @@ docker run --rm -v "$PWD:/work" -w /work --env-file .env dietcalendar-dietcal py
 
 ```bash
 export PATH="$HOME/.docker/bin:$PATH"
-cd ~/Documents/DietCalendar
+cd ~/Documents/eatlog/app
 
 # 看容器状态
 docker compose ps --format '{{.Status}}'

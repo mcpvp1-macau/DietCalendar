@@ -6,8 +6,8 @@ services:
     ports:
       - "127.0.0.1:8790:8000"
     volumes:
-      # 数据（数据库 + 照片 + 备份）放在文稿下，不进 Codex 工作区
-      - ${DIETCAL_DATA_DIR:-$HOME/Documents/饮食数据}:/data
+      # 数据（数据库 + 照片 + 备份）在 ../data，与代码一起放在 ~/Documents/eatlog
+      - ${DIETCAL_DATA_DIR:-$HOME/Documents/eatlog/data}:/data
     env_file:
       - .env
     environment:

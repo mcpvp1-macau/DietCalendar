@@ -23,7 +23,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--dry-run', action='store_true', help='audit without writing (default)')
     mode.add_argument('--apply', action='store_true', help='commit proposed changes')
-    parser.add_argument('--db', type=Path, default=Path.home() / 'Documents/饮食数据/dietcal.db')
+    parser.add_argument('--db', type=Path, default=Path.home() / 'Documents/eatlog/data/dietcal.db')
     args = parser.parse_args()
     db = args.db.resolve()
     conn = sqlite3.connect(db.as_uri() + ('?mode=rw' if args.apply else '?mode=ro'), uri=True)
