@@ -1138,7 +1138,11 @@ overlay.addEventListener('pointerdown', async event=>{
   event.preventDefault(); button.setPointerCapture(event.pointerId);
   const session={id:event.pointerId,startY:event.clientY,down:true,cancel:false,stream:null,recorder:null,chunks:[]}; voiceSession=session;
   try {
+    // 已授权的 PWA 不再重复申请，避免 iOS 每次都弹权限框。
+    if(!state.micGranted){try{const st=await navigator.permissions?.query({name:'microphone'});state.micGranted=st?.state==='granted';}catch(_){}
+      if(!state.micGranted){state.micGranted=false;}}
     session.stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    state.micGranted=true;
     if(!session.down || voiceSession!==session){session.stream.getTracks().forEach(t=>t.stop());return;}
     const mime=MediaRecorder.isTypeSupported('audio/mp4')?'audio/mp4':'audio/webm';
     session.recorder=new MediaRecorder(session.stream,{mimeType:mime});
