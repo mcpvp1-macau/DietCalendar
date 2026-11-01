@@ -7,3 +7,5 @@ pillow-heif==0.21.0
 httpx==0.28.1
 pytest==8.3.4
 ruff==0.9.4
+
+opencc-python-reimplemented==0.1.7

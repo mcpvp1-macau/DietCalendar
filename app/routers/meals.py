@@ -609,6 +609,7 @@ def _write_items(conn, meal_id, sources, oil_mode, preserve_existing=False):
                 "rough": bool(raw.get("rough") and basis is None),
                 "rough_category": raw.get("rough_category") if raw.get("rough") and basis is None else None,
                 "source_photo_id": raw.get("source_photo_id"),
+                "no_auto_oil": bool(raw.get("no_auto_oil")),
             }
         )
     replacement = nutrition.derive_oil(conn, replacement, oil_mode)
@@ -660,11 +661,12 @@ def _write_items(conn, meal_id, sources, oil_mode, preserve_existing=False):
 async def voice_meal(audio: UploadFile = File(...), eaten_at: str | None = Form(None)):
     import httpx
     from app.services import voice_meal as voice
+    from app.services.food_aliases import match_voice_food, normalize_voice_name
     data = await audio.read(20 * 1024 * 1024 + 1)
     if not data or len(data) > 20 * 1024 * 1024:
         raise HTTPException(422, "录音为空或过大")
     try:
-        async with httpx.AsyncClient(timeout=12, trust_env=False) as client:
+        async with httpx.AsyncClient(timeout=45, trust_env=False) as client:
             result = await client.post(os.environ.get("STT_URL", "http://host.docker.internal:8791") + "/transcribe", files={"audio": (audio.filename or "voice.webm", data, audio.content_type or "audio/webm")})
             result.raise_for_status()
             text = result.json()["text"].strip()
@@ -673,29 +675,38 @@ async def voice_meal(audio: UploadFile = File(...), eaten_at: str | None = Form(
         conn = db.connect()
         try:
             pantry = [dict(row) for row in conn.execute("SELECT id,name,alias FROM pantry")]
-            parsed = await voice.parse(text, pantry)
+            parsed = await voice.parse(voice.normalize_transcript(text), pantry)
             items = []
+            warnings = []
             for item in parsed["items"]:
                 name = str(item.get("name", "")).strip()
                 grams = float(item.get("grams") or 100)
                 if not name or not 0 < grams <= 10000:
                     raise ValueError("食物或份量无效")
-                method = str(item.get("method") or "其他")
+                raw_method = str(item.get("method") or "").strip()
+                method = raw_method if raw_method in {"蒸", "煮", "炒", "煎", "炸", "烤", "生"} and raw_method in text else "其他"
+                no_auto_oil = method == "其他"
                 record = None
                 if item.get("source") == "pantry":
-                    record = conn.execute("SELECT * FROM pantry WHERE id=?", (item.get("pantry_id"),)).fetchone()
-                    if not record:
-                        record = conn.execute("SELECT * FROM pantry WHERE name=? OR instr(name,?)>0 LIMIT 1", (name, name)).fetchone()
+                    query = nutrition.normalize_name(normalize_voice_name(name))
+                    for candidate in conn.execute("SELECT * FROM pantry ORDER BY id"):
+                        names = [candidate["name"], *re.split(r"[|,，、;；]", candidate["alias"] or "")]
+                        if query and any(nutrition.normalize_name(value) == query for value in names):
+                            record = candidate
+                            break
                     if record:
-                        items.append({"pantry_id": record["id"], "name_raw": record["name"], "grams": grams, "method": method})
+                        item["pantry_id"] = record["id"]
+                        items.append({"pantry_id": record["id"], "name_raw": record["name"], "grams": grams, "method": method, "confidence": 1.0, "no_auto_oil": no_auto_oil})
                         continue
-                food, score, how, label = nutrition.match_food(conn, name)
-                if food is not None:
-                    items.append({"food_id": food["id"], "name_raw": name, "grams": grams, "method": method})
+                    item.pop("pantry_id", None)
+                    warnings.append(f"储藏库里没有「{name}」")
+                food, score, how, label = match_voice_food(conn, name)
+                if food is not None and score >= 0.75:
+                    items.append({"food_id": food["id"], "name_raw": name, "grams": grams, "method": method, "confidence": score, "no_auto_oil": no_auto_oil})
                 else:
                     estimate = rough.estimate(name, grams, method, conn)
                     items.append({"name_raw": name, "grams": grams, "method": method,
-                                  "rough": True, "rough_category": estimate["category"]})
+                                  "rough": True, "rough_category": estimate["category"], "no_auto_oil": no_auto_oil})
             when = _parse_datetime(eaten_at) or datetime.now()
             with conn:
                 cursor = conn.execute(
@@ -708,7 +719,7 @@ async def voice_meal(audio: UploadFile = File(...), eaten_at: str | None = Form(
                 meal = _meal_dict(conn, _get_active_meal(conn, meal_id), _meal_items(conn, meal_id))
         finally:
             conn.close()
-        return {"meal_id": meal["id"], "text": text, "items": meal["items"]}
+        return {"meal_id": meal["id"], "text": text, "parsed": parsed["items"], "items": meal["items"], "warnings": warnings}
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
         logger.warning("语音识别失败: %s", exc)
         raise HTTPException(503, "语音识别失败，请检查本地服务后重试") from exc
