@@ -232,7 +232,7 @@ function localTime(s) { if (!s) return '时间未知'; const d = new Date(s); re
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function kcal(n) { return Math.round(Number(n) || 0); }
 function protein(n) { return (Number(n) || 0).toFixed(1); }
-function showNotice(message, retry) { clearTimeout(noticeTimer); notice.hidden=false; notice.innerHTML=`<span>${esc(message)}</span>${retry ? '<button type="button">重试</button>' : '<button type="button" aria-label="关闭">×</button>'}`; notice.querySelector('button').onclick=()=>{ notice.hidden=true; if (retry) retry(); }; if (!retry) noticeTimer=setTimeout(()=>{notice.hidden=true;},3000); }
+function showNotice(message, retry) { clearTimeout(noticeTimer); notice.hidden=false; notice.innerHTML=`<span>${esc(message)}</span>${retry ? '<button type="button">重试</button>' : '<button type="button" aria-label="关闭">×</button>'}`; notice.querySelector('button').onclick=()=>{ notice.hidden=true; if (retry) retry(); }; if (!retry) noticeTimer=setTimeout(()=>{notice.hidden=true;},5000); }
 async function api(url, options={}) {
   let response;
   try { response=await fetch(url,{...options,credentials:'same-origin'}); }
