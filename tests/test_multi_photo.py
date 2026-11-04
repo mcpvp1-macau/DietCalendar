@@ -156,6 +156,12 @@ def test_calendar_and_legacy(setup):
         == m["photos"][0]["thumb_url"]
     )
     c.delete(f"/api/meals/{mid}/photos/{m['photos'][0]['id']}")
+    # 当天还有更早那餐的照片：日历要往前找最近一张有图的，而不是清空。
+    earlier = c.get(url).json()
+    assert c.get("/api/calendar?month=2026-04").json()["days"][0]["thumb_url"] == earlier["thumb_url"]
+    # 当天所有照片都删掉之后才为空。
+    for photo in earlier["photos"]:
+        c.delete(f"{url}/photos/{photo['id']}")
     assert c.get("/api/calendar?month=2026-04").json()["days"][0]["thumb_url"] is None
 
 
