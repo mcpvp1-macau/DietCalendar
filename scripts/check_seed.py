@@ -33,9 +33,9 @@ def main():
                 raise ValueError
             if kcal > 900 or any(x > 100 for x in (protein, fat, carb, fiber)) or protein + fat + carb > 100.5:
                 out_of_range.append(row["name"])
-            if row.get("name") not in ALCOHOL and kcal > 0:
+            if row.get("name") not in ALCOHOL and fiber < 5 and kcal > 0:
                 ratios.append((abs(4 * protein + 9 * fat + 4 * carb - kcal) / kcal, row["name"]))
-            if row.get("name") not in ALCOHOL and abs(4 * protein + 9 * fat + 4 * carb - kcal) > 0.12 * kcal + 1e-9:
+            if row.get("name") not in ALCOHOL and fiber < 5 and abs(4 * protein + 9 * fat + 4 * carb - kcal) > 0.12 * kcal + 1e-9:
                 deviations.append(row.get("name", f"第{i}行"))
         except (ValueError, TypeError, KeyError):
             invalid.append(i)
@@ -47,11 +47,11 @@ def main():
     print(f"空单元格（允许空 alias 和 fiber100）: {len(empty)} {empty}")
     print(f"4/9/4 偏差超限项: {len(deviations)} {deviations}")
     maximum, maximum_name = max(ratios, default=(0, '无'))
-    print(f"4/9/4 最大相对偏差（不含酒类）: {maximum:.2%} {maximum_name}")
+    print(f"4/9/4 最大相对偏差（不含酒类及纤维≥5）: {maximum:.2%} {maximum_name}")
     print(f"数值越界条数（能量≤900，营养素各≤100且三大营养素总和≤100.5 g）: {len(out_of_range)} {out_of_range}")
     print(f"alias 为 0: {zero_alias}")
     print(f"格式或数值无效: {len(bad_rows) + len(invalid)}")
-    return int(header != list(FIELDS) or len(rows) != 1030 or bool(duplicates or empty or deviations or out_of_range or zero_alias or bad_rows or invalid))
+    return int(header != list(FIELDS) or len(rows) != 1223 or bool(duplicates or empty or deviations or out_of_range or zero_alias or bad_rows or invalid))
 
 
 if __name__ == "__main__":

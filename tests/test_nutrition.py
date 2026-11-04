@@ -89,6 +89,10 @@ def test_state_and_variant_matching():
             ('鸭胸肉（生）', '鸭胸肉（生）', 130, 'raw'),
             ('三文鱼', '三文鱼（熟）', 206, 'cooked'),
             ('三文鱼（生）', '三文鱼（生）', 197, 'raw'),
+            ('小麦粉（高筋，生）', '小麦粉（高筋，生）', 362, 'raw'),
+            ('小麦粉（中筋，生）', '小麦粉（中筋，生）', 359, 'raw'),
+            ('黑豆（干）', '黑豆（干）', 401, 'raw'),
+            ('黑豆（熟）', '黑豆（熟）', 160.4, 'cooked'),
             ('奶粉', '奶粉（全脂）', None, 'unknown'),
             ('脱脂奶粉', '奶粉（脱脂）', None, 'unknown'),
             ('白饭', '米饭', None, 'unknown'),
@@ -109,7 +113,7 @@ def test_all_normalized_collisions_are_deterministic():
         for row in conn.execute('SELECT * FROM foods ORDER BY id'):
             groups.setdefault(normalize_name(row['name']), []).append(row)
         collisions = [rows for rows in groups.values() if len(rows) > 1]
-        assert len(collisions) == 68
+        assert len(collisions) == 131
         for rows in collisions:
             for row in rows:
                 result = match_food(conn, row['name'])

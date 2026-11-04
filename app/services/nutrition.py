@@ -23,7 +23,7 @@ def normalize_name(raw: str) -> str:
 def _food_state(name: str) -> str:
     if any(mark in name for mark in ("熟", "卤", "煮", "蒸")):
         return "cooked"
-    return "raw" if "生" in name else "unknown"
+    return "raw" if "生" in name or re.search(r"[（(][^）)]*[干鲜]", name) else "unknown"
 
 
 def _food_forms(name: str) -> set[str]:
@@ -75,7 +75,8 @@ def match_food(conn, raw: str) -> tuple[Optional[sqlite3.Row], float, str, str]:
                     state_rank = -1
             else:
                 state_rank = 0 if state == wanted_state else (1 if state == "unknown" else 2)
-            return marker_rank, state_rank, row["id"]
+            exact_name = unicodedata.normalize("NFKC", raw).strip().lower() == unicodedata.normalize("NFKC", label).strip().lower()
+            return (0 if exact_name else 1), marker_rank, state_rank, row["id"]
         row, how = min(candidates, key=rank)
         return row, 1.0, how, _food_state(row["name"])
     stripped = re.sub(r"一份|大份|小份|半份|的|了", "", name)
