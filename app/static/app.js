@@ -17,7 +17,6 @@ const overlay = document.createElement('div');
 overlay.id = 'sheet-layer';
 overlay.hidden = true;
 document.body.appendChild(overlay);
-const notice = document.querySelector('#notice');
 const slots = {breakfast:'早餐', lunch:'午餐', dinner:'晚餐', snack:'加餐'};
 // 与 app/routers/meals.py::_slot_for 保持一致
 const slotBoundaries = {breakfastStart:'05:00', breakfastEnd:'10:30', lunchEnd:'15:00', dinnerEnd:'21:30'};
@@ -56,38 +55,42 @@ capsule.type='button'; capsule.className='task-capsule'; capsule.hidden=true; ca
 
 const tasks=new Map(), photoStarts=new Map(), tickers=new Set();
 let clockTimer=null, taskPoll=null, scanning=false, scanAgain=false, capsuleDrag=null, capsuleMoved=false;
-let handingOff=false, activeHandoff=null, resultBar=null, resultTimer=null, resultRemoval=null;
-const resultQueue=[], deferredResults=[];
+let handingOff=false, activeHandoff=null, resultBar=null;
+const resultQueue=[];
 const reducedMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 function closeResult(forget=true) {
-  clearTimeout(resultTimer); clearTimeout(resultRemoval);
+  clearTimeout(noticeTimer);
   if(forget)localStorage.removeItem('dietcal.lastResult');
-  const bar=resultBar; if(!bar)return; resultBar=null; bar.classList.add('leaving');
-  resultRemoval=setTimeout(()=>{bar.remove(); if(!resultBar)view.classList.remove('has-result');},reducedMotion()?0:200);
+  resultBar?.remove(); resultBar=null; view.classList.remove('has-result');
 }
-function removeResultNow() { clearTimeout(resultTimer); clearTimeout(resultRemoval); document.querySelectorAll('.result-bar').forEach(el=>el.remove()); resultBar=null; view.classList.remove('has-result'); }
-function showResult(result, persist=true) {
-  if(state.page==='meal'){deferredResults.push({result,persist});return;}
-  clearTimeout(resultTimer); clearTimeout(resultRemoval); document.querySelectorAll('.result-bar').forEach(el=>el.remove());
-  if(persist)localStorage.setItem('dietcal.lastResult',JSON.stringify(result));
-  const bar=document.createElement('div'); resultBar=bar; bar.className='result-bar';
-  bar.innerHTML=`<button class="result-open"><span>${esc(result.text)}</span><b>查看 ›</b></button><button class="result-close" aria-label="关闭">×</button>`;
+function removeResultNow() { closeResult(); }
+function renderNotice({text, action, persistent=false, swipe=false}) {
+  closeResult();
+  const bar=document.createElement('div'); resultBar=bar; bar.className='notice result-bar'; bar.setAttribute('role','status');
+  bar.innerHTML=`<span class="notice-text">${esc(text)}</span>${action?`<button type="button" class="notice-action">${esc(action.label)}</button><button type="button" class="result-close" aria-label="关闭">×</button>`:''}`;
   document.querySelector('#app').appendChild(bar); view.classList.add('has-result');
-  bar.querySelector('.result-open').onclick=()=>run(async()=>{if(!result.id)return; closeResult(); await new Promise(resolve=>setTimeout(resolve,reducedMotion()?0:160)); await openMeal(result.id); const target=view.querySelector('#food-details')||view.querySelector('.status-state'); if(target){const offset=resultBar?resultBar.getBoundingClientRect().bottom+8:8; window.scrollBy(0,target.getBoundingClientRect().top-offset);}});
-  bar.querySelector('.result-close').onclick=()=>closeResult();
-  let drag=null, suppressClick=false; bar.addEventListener('click',e=>{if(suppressClick){e.preventDefault();e.stopImmediatePropagation();suppressClick=false;}},true);
-  bar.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,t:Date.now(),active:false};});
-  bar.addEventListener('pointermove',e=>{if(!drag)return; const dx=e.clientX-drag.x,dy=e.clientY-drag.y; if(!drag.active && Math.abs(dx)>6 && Math.abs(dx)>Math.abs(dy)){drag.active=true; bar.setPointerCapture(e.pointerId);} if(drag.active){suppressClick=true;bar.style.transition='none';bar.style.transform=`translateX(calc(-50% + ${dx<0?dx:Math.min(24,dx*.25)}px))`;}});
-  const endDrag=(e,cancel=false)=>{if(!drag)return; const dx=e.clientX-drag.x, speed=-dx/Math.max(1,Date.now()-drag.t), active=drag.active; drag=null; if(!active)return; bar.style.transition=cancel||!(dx < -40 || speed>.5)?'transform 220ms cubic-bezier(.2,0,0,1)':'transform 180ms, opacity 180ms'; if(!cancel&&(dx < -40 || speed>.5)){bar.style.transform='translateX(-150vw)';bar.style.opacity='0';setTimeout(()=>closeResult(),180);}else bar.style.transform=''; setTimeout(()=>{suppressClick=false;},300);};
-  bar.addEventListener('pointerup',e=>endDrag(e)); bar.addEventListener('pointercancel',e=>endDrag(e,true));
+  if(action){bar.querySelector('.notice-action').onclick=()=>{closeResult();action.onClick();};bar.querySelector('.result-close').onclick=()=>closeResult();}
+  if(swipe){
+    let drag=null, suppressClick=false; bar.addEventListener('click',e=>{if(suppressClick){e.preventDefault();e.stopImmediatePropagation();suppressClick=false;}},true);
+    bar.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,t:Date.now(),active:false};});
+    bar.addEventListener('pointermove',e=>{if(!drag)return; const dx=e.clientX-drag.x,dy=e.clientY-drag.y; if(!drag.active && Math.abs(dx)>6 && Math.abs(dx)>Math.abs(dy)){drag.active=true; bar.setPointerCapture(e.pointerId);} if(drag.active){suppressClick=true;bar.style.transition='none';bar.style.transform=`translateX(calc(-50% + ${dx}px))`;}});
+    const endDrag=(e,cancel=false)=>{if(!drag)return; const dx=e.clientX-drag.x, speed=Math.abs(dx)/Math.max(1,Date.now()-drag.t), active=drag.active; drag=null; if(!active)return; if(!cancel&&(Math.abs(dx)>40 || speed>.5))closeResult(); else bar.style.transform=''; setTimeout(()=>{suppressClick=false;},300);};
+    bar.addEventListener('pointerup',e=>endDrag(e)); bar.addEventListener('pointercancel',e=>endDrag(e,true));
+  }
   if(document.hidden)bar.classList.add('shown'); else setTimeout(()=>bar.classList.add('shown'),16);
-  if(result.success)resultTimer=setTimeout(()=>closeResult(false),8000);
+  if(!persistent)noticeTimer=setTimeout(()=>closeResult(),4000);
+}
+function showResult(result, persist=true) {
+  const action=state.page==='meal'||!result.id?null:{label:'查看 ›',onClick:()=>run(async()=>{await openMeal(result.id); const target=view.querySelector('#food-details')||view.querySelector('.status-state'); if(target)window.scrollBy(0,target.getBoundingClientRect().top-8);})};
+  renderNotice({text:result.text,action,persistent:!result.success,swipe:true});
+  resultBar.dataset.recognition='true';
+  if(!result.success && persist)localStorage.setItem('dietcal.lastResult',JSON.stringify(result));
 }
 function finishTask(task, uploadFailure=false) {
   if(task.finishing)return; task.finishing=true; resultQueue.push({task,uploadFailure}); handoffNext();
 }
 function handoffNext() {
-  if(handingOff||!resultQueue.length||state.page==='meal')return;
+  if(handingOff||!resultQueue.length)return;
   handingOff=true;
   const handoff={started:Date.now(),done:false,result:null,timers:[]}; activeHandoff=handoff;
   const finish=()=>{
@@ -120,7 +123,7 @@ function handoffNext() {
     },1200));
   } catch(error) {finish(); throw error;}
 }
-function restoreResult() { try {const r=JSON.parse(localStorage.getItem('dietcal.lastResult')); if(r&&Date.now()-r.time<86400000)showResult(r,false); else localStorage.removeItem('dietcal.lastResult');} catch(_) {localStorage.removeItem('dietcal.lastResult');} }
+function restoreResult() { try {const r=JSON.parse(localStorage.getItem('dietcal.lastResult')); if(r&&!r.success&&Date.now()-r.time<86400000)showResult(r,false); else localStorage.removeItem('dietcal.lastResult');} catch(_) {localStorage.removeItem('dietcal.lastResult');} }
 
 function syncClock() {
   clearInterval(clockTimer); clockTimer=null;
@@ -232,7 +235,7 @@ function localTime(s) { if (!s) return '时间未知'; const d = new Date(s); re
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function kcal(n) { return Math.round(Number(n) || 0); }
 function protein(n) { return (Number(n) || 0).toFixed(1); }
-function showNotice(message, retry) { clearTimeout(noticeTimer); notice.hidden=false; notice.innerHTML=`<span>${esc(message)}</span>${retry ? '<button type="button">重试</button>' : '<button type="button" aria-label="关闭">×</button>'}`; notice.querySelector('button').onclick=()=>{ notice.hidden=true; if (retry) retry(); }; if (!retry) noticeTimer=setTimeout(()=>{notice.hidden=true;},5000); }
+function showNotice(message, retry) { renderNotice({text:message,action:retry?{label:'重试',onClick:retry}:null,persistent:!!retry}); }
 async function api(url, options={}) {
   let response;
   try { response=await fetch(url,{...options,credentials:'same-origin'}); }
@@ -245,7 +248,7 @@ async function api(url, options={}) {
 }
 function run(fn) { return Promise.resolve().then(fn).catch(error=>{ if (error.message==='请重新登录') return; showNotice(error.network ? '网络不可用，请检查 Tailscale 连接' : error.message || '操作失败，请稍后再试',()=>run(fn)); }); }
 function json(method, body) { return {method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}; }
-async function setPage(page) { if(state.page==='meal' && page!=='meal' && state.dirty) await commitItems('leave'); if(calendarObserver){calendarObserver.disconnect();calendarObserver=null;} view.classList.remove('meal-transition'); view.classList.toggle('pantry-view',page==='pantry'); clearTimeout(methodTimer); cleanupPantry(); clearTimeout(state.poll); state.page=page; hideOverlay(); renderNav(); renderCapsule(); updateStickyHeads(); if(page!=='meal'){if(deferredResults.length){const next=deferredResults.shift();showResult(next.result,next.persist);} handoffNext();} syncClock(); refreshTasks(); }
+async function setPage(page) { if(state.page==='meal' && page!=='meal' && state.dirty) await commitItems('leave'); if(calendarObserver){calendarObserver.disconnect();calendarObserver=null;} view.classList.remove('meal-transition'); view.classList.toggle('pantry-view',page==='pantry'); clearTimeout(methodTimer); cleanupPantry(); clearTimeout(state.poll); state.page=page; if(page==='meal' && resultBar?.dataset.recognition==='true')resultBar.querySelectorAll('button').forEach(button=>button.remove()); hideOverlay(); renderNav(); renderCapsule(); updateStickyHeads(); if(page!=='meal')handoffNext(); syncClock(); refreshTasks(); }
 function icon(name) { return `<svg class="nav-icon" aria-hidden="true"><use href="#icon-${name}"></use></svg>`; }
 function renderNav() { nav.hidden=state.page==='meal'; nav.innerHTML=`<button data-nav="calendar" class="${state.page==='calendar'||state.page==='day'?'active':''}">${icon('calendar')}<span>日历</span></button><button data-nav="stats" class="${state.page==='stats'?'active':''}">${icon('stats')}<span>统计</span></button><button class="add fab" data-action="add-meal" aria-label="添加一餐">${icon('plus')}</button><button data-nav="pantry" class="${state.page==='pantry'?'active':''}">${icon('pantry')}<span>储藏库</span></button><button data-nav="settings" class="${state.page==='settings'?'active':''}">${icon('settings')}<span>设置</span></button>`; }
 
@@ -572,7 +575,7 @@ function sheet(html, structured=false) {
 function mealTimeSheet() { sheet(`<div class="sheet-head"><h2>修改用餐时间</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><form id="meal-time-form" class="form-grid section"><label class="field wide">时间<input name="time" type="time" value="${esc(localTime(state.meal.eaten_at))}" required></label><button class="primary wide" type="submit">保存</button></form>`); }
 function expenditureSheet(mode) {
   const e=state.expenditure, split=mode ? mode==='split' : e?.basal_kcal!=null && e?.active_kcal!=null;
-  sheet(`<div class="sheet-head"><h2>记录消耗</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><div class="segmented"><button data-exp-mode="total" class="${!split?'active':''}">填总数</button><button data-exp-mode="split" class="${split?'active':''}">分静息+活动</button></div><form id="expenditure-form" data-mode="${split?'split':'total'}" class="form-grid">${split?`<label class="field">静息 kcal<input name="basal_kcal" type="number" min="500" max="4000" step="any" value="${esc(e?.basal_kcal ?? '')}" required></label><label class="field">活动 kcal<input name="active_kcal" type="number" min="0" max="5000" step="any" value="${esc(e?.active_kcal ?? '')}" required></label><p class="sub wide" id="exp-total">合计 ${kcal(Number(e?.basal_kcal||0)+Number(e?.active_kcal||0))} kcal</p>`:`<label class="field wide">总消耗 kcal<input name="total_kcal" type="number" min="800" max="8000" step="any" value="${esc(e?.total_kcal ?? '')}" required></label>`}<button class="primary wide" type="submit">保存</button>${e?'<button type="button" class="text-button danger wide" data-action="expenditure-delete">删除</button>':''}</form>`);
+  sheet(`<div class="sheet-head"><h2>记录消耗</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><div class="segmented"><button data-exp-mode="total" class="${!split?'active':''}">填总数</button><button data-exp-mode="split" class="${split?'active':''}">分静息+活动</button></div><form id="expenditure-form" data-mode="${split?'split':'total'}" class="form-grid">${split?`<label class="field">静息 kcal<input name="basal_kcal" type="number" min="500" max="4000" step="any" value="${esc(e?.basal_kcal ?? '')}" required></label><label class="field">活动 kcal<input name="active_kcal" type="number" min="0" max="5000" step="any" value="${esc(e?.active_kcal ?? '')}" required></label><p class="sub wide" id="exp-total">合计 ${kcal(Number(e?.basal_kcal||0)+Number(e?.active_kcal||0))} kcal</p>`:`<label class="field wide">总消耗 kcal<input name="total_kcal" type="number" min="800" max="8e3" step="any" value="${esc(e?.total_kcal ?? '')}" required></label>`}<button class="primary wide" type="submit">保存</button>${e?'<button type="button" class="text-button danger wide" data-action="expenditure-delete">删除</button>':''}</form>`);
 }
 function weightSheet() { const w=state.weight; sheet(`<div class="sheet-head"><h2>记录体重</h2><button class="icon-button" data-action="close-sheet" aria-label="关闭">×</button></div><form id="weight-form" class="form-grid section"><label class="field wide">体重 kg<input name="kg" type="number" min="20" max="300" step="0.1" value="${w?esc(Number(w.kg).toFixed(1)):''}" required></label><button class="primary wide" type="submit">保存</button>${w?'<button type="button" class="text-button danger wide" data-action="weight-delete">删除</button>':''}</form>`); }
 async function importHealth(file) {
@@ -1041,7 +1044,7 @@ document.addEventListener('click', event=>{
   else if(action==='delete-confirm') run(async()=>{ await api(`/api/meals/${encodeURIComponent(state.meal.id)}`,{method:'DELETE'}); tasks.delete(String(state.meal.id)); state.dirty=false; renderCapsule(); backToDay(); showNotice('已删除这一餐'); });
   else if(action==='retry-recognition') run(async()=>{ await api(`/api/meals/${encodeURIComponent(state.meal.id)}/retry`,{method:'POST'}); state.pollCount=0; await loadMeal(state.meal.id); });
   else if(action==='oil-auto') { clearTimeout(methodTimer); run(()=>saveMethod(state.meal.id,'auto')); }
-  else if(action==='save-meal') run(async()=>{ if(await commitItems('button')){ backToDay(); showNotice('已保存'); } });
+  else if(action==='save-meal') run(async()=>{ if(await commitItems('button')){ const inMeal=state.page==='meal'; backToDay(); if(inMeal)showNotice('已保存'); } });
 });
 document.addEventListener('keydown',event=>{ if(event.key==='Escape' && !overlay.hidden) { event.preventDefault(); closeSheet(); } });
 overlay.addEventListener('click',event=>{ if(event.target.hasAttribute('data-viewer-close') || event.target.classList.contains('photo-viewer-strip') || event.target.classList.contains('viewer-image')) {hideOverlay(); return;} if(event.target.classList.contains('dialog-veil')) { closeSheet(); } });
@@ -1128,7 +1131,7 @@ async function uploadPhoto(file) {
 function uploadFile(file) {
   if(!file)return;
   const date=state.page==='day'?state.date:dateKey(new Date()), now=new Date(), time=`${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
-  const status=message=>{showNotice(message); clearTimeout(noticeTimer);};
+  const status=message=>{showNotice(message);};
   (async()=>{
     if(file.size>20*1024*1024){showNotice('图片不能大于 20 MB');return;}
     status('正在处理照片…');
