@@ -516,13 +516,13 @@ def _write_items(conn, meal_id, sources, oil_mode, preserve_existing=False):
             if raw.get("food_id") is not None:
                 basis = conn.execute("SELECT * FROM foods WHERE id=?", (raw["food_id"],)).fetchone()
                 if basis is not None:
-                    raw = {**raw, **{k: _number(raw.get("grams")) * _number(basis[k + "100"]) / 100 for k in ("kcal", "protein", "fat", "carb")}}
-            if oil_mode == "manual":
+                    raw = {**raw, "name_raw": raw.get("name_raw") or raw.get("name") or basis["name"], "name_norm": raw.get("name_norm") or basis["name"], **{k: _number(raw.get("grams")) * _number(basis[k + "100"]) / 100 for k in ("kcal", "protein", "fat", "carb")}}
+            if oil_mode == "manual" or not preserve_existing:
                 replacement.append(
                     {
                         **raw,
                         "is_oil": True,
-                        "name_raw": raw.get("name_raw") or raw.get("name") or "烹调油",
+                        "name_raw": (f"__pantry__:{raw['pantry_id']}:{raw.get('name_raw') or raw.get('name') or '烹调油'}" if raw.get("pantry_id") else raw.get("name_raw") or raw.get("name") or "烹调油"),
                         "name_norm": raw.get("name_norm")
                         or raw.get("name_raw")
                         or raw.get("name")
@@ -543,6 +543,8 @@ def _write_items(conn, meal_id, sources, oil_mode, preserve_existing=False):
                         "rough": bool(raw.get("rough")),
                     }
                 )
+            if not preserve_existing:
+                oil_mode = "manual"
             continue
         if preserve_existing:
             replacement.append(raw)
@@ -1204,6 +1206,8 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
         def is_oil(raw):
             return bool(raw.get("is_oil") or (oil_id is not None and raw.get("food_id") == oil_id))
 
+        if payload.items is not None and any(is_oil(item.model_dump()) for item in payload.items):
+            oil_mode = "manual"
         if payload.oil_mode == "manual" and (
             payload.items is None or sum(is_oil(item.model_dump()) for item in payload.items) != 1
         ):

@@ -52,12 +52,26 @@ def test_patch_rederives_oil_and_preserves_manual(tmp_path, monkeypatch):
         assert response.status_code == 200
         meal = response.json()
         oils = [i for i in meal['items'] if i['is_oil']]
-        assert len(oils) == 1 and oils[0]['grams'] == pytest.approx(16)
+        assert len(oils) == 1 and oils[0]['grams'] == pytest.approx(999)
+        assert meal['oil_mode'] == 'manual'
         assert meal['items'][0]['kcal'] == 300
-        assert meal['est_kcal'] == pytest.approx(445)
+        assert meal['est_kcal'] == pytest.approx(10299)
         meal['items'][0]['method'] = '蒸'
         response = client.patch(url, json={'items': meal['items']})
         assert response.status_code == 200
         steamed = response.json()
-        assert not any(i['is_oil'] for i in steamed['items'])
-        assert steamed['est_kcal'] == 300 < meal['est_kcal']
+        assert next(i for i in steamed['items'] if i['is_oil'])['grams'] == 999
+        assert steamed['est_kcal'] == meal['est_kcal']
+
+
+def test_rough_items_do_not_suppress_oil_for_other_foods(conn):
+    result = derive_oil(conn, [
+        {'grams': 100, 'method': '炒', 'food_id': 1},
+        {'grams': 200, 'method': '炒', 'rough': True},
+        {'grams': 50, 'method': '炸', 'rough': True},
+    ])
+    assert [item['grams'] for item in result if item.get('is_oil')] == [8]
+    assert not any(item.get('is_oil') for item in derive_oil(conn, [
+        {'grams': 100, 'method': '炒', 'rough': True},
+        {'grams': 200, 'method': '炸', 'rough': True},
+    ]))

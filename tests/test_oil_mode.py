@@ -102,3 +102,35 @@ def test_v7_migration(tmp_path, monkeypatch):
     row = conn.execute('SELECT note, oil_mode FROM meals').fetchone()
     assert tuple(row) == ('保留', 'auto')
     conn.close()
+
+
+def test_seed_oil_added_to_steamed_meal_switches_to_manual(meal_client):
+    client, _ = meal_client
+    conn = db.connect()
+    vegetable = conn.execute("SELECT id FROM foods WHERE name LIKE '%青菜%' LIMIT 1").fetchone()
+    if vegetable is None:
+        vegetable = conn.execute("SELECT id FROM foods WHERE category LIKE '%蔬菜%' LIMIT 1").fetchone()
+    oil_id = conn.execute("SELECT id FROM foods WHERE name='花生油'").fetchone()['id']
+    conn.close()
+    food = {'food_id': vegetable['id'], 'grams': 100, 'method': '蒸'}
+    response = client.post('/api/meals/quick', json={'items': [food]})
+    assert response.status_code == 200
+    url = f"/api/meals/{response.json()['id']}"
+    assert not any(item['is_oil'] for item in client.get(url).json()['items'])
+    response = client.patch(url, json={'items': [food, {'food_id': oil_id, 'grams': 10}]})
+    assert response.status_code == 200
+    meal = client.get(url).json()
+    assert meal['oil_mode'] == 'manual'
+    assert [(item['food_id'], item['name_norm'], item['grams']) for item in meal['items'] if item['is_oil']] == [(oil_id, '花生油', 10)]
+
+
+def test_pantry_oil_keeps_its_source_and_nutrients(meal_client):
+    client, url = meal_client
+    pantry = client.post('/api/pantry', json={'name': '自家菜籽油', 'category': '油/调味', 'kcal100': 900, 'fat100': 100}).json()
+    response = client.patch(url, json={'items': [{'pantry_id': pantry['id'], 'name_raw': pantry['name'], 'grams': 10, 'kcal': 90, 'fat': 10, 'is_oil': True}], 'oil_mode': 'manual'})
+    assert response.status_code == 200
+    meal = client.get(url).json()
+    oil = meal['items'][0]
+    assert meal['oil_mode'] == 'manual'
+    assert (oil['pantry_id'], oil['name_raw'], oil['category'], oil['grams'], oil['kcal']) == (pantry['id'], '自家菜籽油', '油/调味', 10, 90)
+    assert oil['hasPer100'] is True

@@ -39,7 +39,7 @@ def test_oil_and_range():
         result = nutrition.compute_items(conn, [matched, unknown])
         assert result["items"][1]["rough"] and result["items"][1]["confidence"] == 0.3
         assert result["items"][1]["category"] == "混合菜品"
-        assert not any(i["is_oil"] for i in result["items"])
+        assert [i["grams"] for i in result["items"] if i["is_oil"]] == [8]
         assert result["kcal_low"] == pytest.approx(result["kcal_total"] * 0.7)
         assert result["kcal_high"] == pytest.approx(result["kcal_total"] * 1.35)
         assert any(i["is_oil"] for i in nutrition.compute_items(conn, [matched])["items"])

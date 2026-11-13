@@ -125,10 +125,8 @@ def derive_oil(conn, items: list[dict], oil_mode: str = "auto") -> list[dict]:
         raise ValueError("无效的油模式")
     if result and all(item.get("no_auto_oil") for item in result):
         return result
-    if any(item.get("rough") and item.get("method") in ("炒", "煎", "炸") for item in result):
-        return result
-    stir = sum(float(item.get("grams") or 0) for item in result if not item.get("no_auto_oil") and item.get("method") in ("炒", "煎"))
-    fried = sum(float(item.get("grams") or 0) for item in result if not item.get("no_auto_oil") and item.get("method") == "炸")
+    stir = sum(float(item.get("grams") or 0) for item in result if not item.get("no_auto_oil") and not item.get("rough") and item.get("method") in ("炒", "煎"))
+    fried = sum(float(item.get("grams") or 0) for item in result if not item.get("no_auto_oil") and not item.get("rough") and item.get("method") == "炸")
     grams = min(stir * 0.08, 20.0) + min(fried * 0.15, 30.0)
     if grams > 0:
         oil = conn.execute("SELECT * FROM foods WHERE name = ?", ("花生油",)).fetchone()
