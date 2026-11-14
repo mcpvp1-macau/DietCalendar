@@ -98,6 +98,9 @@ def test_state_and_variant_matching():
             ('白饭', '米饭', None, 'unknown'),
             ('番茄炒蛋', '番茄炒蛋', None, 'unknown'),
             ('可乐', '可乐', None, 'unknown'),
+            ('无花果干', '无花果（干）', 249, 'raw'),
+            ('蔓越莓干', '蔓越莓（干）', 308, 'raw'),
+            ('芭乐', '番石榴（生）', 68, 'raw'),
         ]:
             row, confidence, how, actual_state = match_food(conn, query)
             assert row['name'] == expected
@@ -113,7 +116,7 @@ def test_all_normalized_collisions_are_deterministic():
         for row in conn.execute('SELECT * FROM foods ORDER BY id'):
             groups.setdefault(normalize_name(row['name']), []).append(row)
         collisions = [rows for rows in groups.values() if len(rows) > 1]
-        assert len(collisions) == 131
+        assert len(collisions) == 133
         for rows in collisions:
             for row in rows:
                 result = match_food(conn, row['name'])

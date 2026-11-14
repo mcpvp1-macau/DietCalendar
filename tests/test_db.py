@@ -9,7 +9,7 @@ from app import db
 
 ALCOHOL = {"啤酒", "红葡萄酒", "白葡萄酒", "白酒"}
 CATEGORIES = {
-    "主食/谷物": 211, "蛋白类": 206, "蔬菜": 179, "水果": 82,
+    "主食/谷物": 211, "蛋白类": 206, "蔬菜": 179, "水果": 114,
     "乳制品/豆奶": 37, "中餐菜品": 238, "饮品/零食": 88, "油/调味": 132, "西式简餐": 76,
 }
 
@@ -34,10 +34,15 @@ def test_init_and_seed(tmp_path, monkeypatch):
         assert conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
         foods = conn.execute("SELECT * FROM foods").fetchall()
-        assert len(foods) == 1249
-        assert len({food["name"] for food in foods}) == 1249
+        assert len(foods) == 1281
+        assert len({food["name"] for food in foods}) == 1281
         assert conn.execute("SELECT fiber100 FROM foods WHERE name='黄咖喱酱'").fetchone()[0] is None
         assert Counter(food["category"] for food in foods) == CATEGORIES
+        guava = conn.execute("SELECT * FROM foods WHERE name='番石榴（生）'").fetchone()
+        assert guava["alias"] == "番石榴|芭乐|那拔|拔仔|鸡屎果"
+        assert tuple(guava[k] for k in ("kcal100", "protein100", "fat100", "carb100", "fiber100", "source")) == (68, 2.55, 0.95, 14.32, 5.4, "USDA")
+        for name, alias in (("释迦果", "番荔枝"), ("覆盆子", "树莓"), ("龙贡果", "龙宫果")):
+            assert alias in conn.execute("SELECT alias FROM foods WHERE name=?", (name,)).fetchone()[0].split("|")
         for food in foods:
             if food["name"] not in ALCOHOL and (food["fiber100"] or 0) < 5:
                 energy = 4 * food["protein100"] + 9 * food["fat100"] + 4 * food["carb100"]
@@ -53,7 +58,7 @@ def test_seed_csv_format():
         rows = list(csv.reader(file))
     header, rows = rows[0], rows[1:]
     assert header == ["name", "alias", "category", "kcal100", "protein100", "fat100", "carb100", "fiber100", "default_g", "source"]
-    assert len(rows) == 1249
+    assert len(rows) == 1281
     assert all(len(row) == 10 for row in rows)
     names = [row[0] for row in rows]
     assert all(name != "" for name in names)
