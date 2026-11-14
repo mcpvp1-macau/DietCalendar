@@ -229,6 +229,16 @@ function sourceLabel(source) { return source==='apple'?'Apple':'手动'; }
 function openCropSheet(file) { openLabelCrop(file,overlay.querySelector('#pantry-form')); }
 
 function dateKey(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+function voiceEatenAt(dateStr) {
+  const now = new Date();
+  if (dateStr === dateKey(now)) {
+    const hh = String(now.getHours()).padStart(2,'0');
+    const mm = String(now.getMinutes()).padStart(2,'0');
+    const ss = String(now.getSeconds()).padStart(2,'0');
+    return `${dateStr}T${hh}:${mm}:${ss}`;
+  }
+  return `${dateStr}T12:00:00`;
+}
 function monthKey(d) { return dateKey(d).slice(0,7); }
 function localDate(s) { const p = s.split('-').map(Number); return new Date(p[0],p[1]-1,p[2]); }
 function localTime(s) { if (!s) return '时间未知'; const d = new Date(s); return Number.isNaN(d.getTime()) ? '时间未知' : `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
@@ -1198,7 +1208,7 @@ overlay.addEventListener('pointerdown', async event=>{
       session.stream.getTracks().forEach(t=>t.stop());
       if(session.cancel){voiceFinish(session);return;}
       const popup=overlay.querySelector('.voice-popup'); if(popup){popup.querySelector('.voice-wave').classList.remove('recording');popup.querySelector('.voice-wave').classList.add('processing');popup.querySelector('.voice-hint').textContent='正在识别，请稍候';const t0=Date.now();session.processTimer=setInterval(()=>{const sec=Math.floor((Date.now()-t0)/1000);const el=popup.querySelector('.voice-time');if(el)el.textContent=`识别中 ${sec} 秒`;},250);}
-      try {const form=new FormData();form.append('audio',new Blob(session.chunks,{type:mime}),mime==='audio/mp4'?'voice.m4a':'voice.webm'); if(state.page==='day')form.append('eaten_at',state.date+'T12:00:00'); const controller=new AbortController(); const timer=setTimeout(()=>controller.abort(),150000); let result; try {result=await api('/api/meals/voice',{method:'POST',body:form,signal:controller.signal});} finally {clearTimeout(timer);} voiceFinish(session);await openMeal(result.meal_id);if(result.warnings?.length)showNotice(result.warnings.join("；"));}
+      try {const form=new FormData();form.append('audio',new Blob(session.chunks,{type:mime}),mime==='audio/mp4'?'voice.m4a':'voice.webm'); if(state.page==='day')form.append('eaten_at',voiceEatenAt(state.date)); const controller=new AbortController(); const timer=setTimeout(()=>controller.abort(),150000); let result; try {result=await api('/api/meals/voice',{method:'POST',body:form,signal:controller.signal});} finally {clearTimeout(timer);} voiceFinish(session);await openMeal(result.meal_id);if(result.warnings?.length)showNotice(result.warnings.join("；"));}
       catch(e){voiceFinish(session);showNotice('语音识别失败，请检查本地服务后重试');}
     };
     session.recorder.start(); const popup=overlay.querySelector('.voice-popup'); if(!popup){session.cancel=true;session.recorder.stop();return;} popup.hidden=false;popup.querySelector('.voice-wave').classList.add('recording'); const started=Date.now();session.timer=setInterval(()=>{const seconds=Math.floor((Date.now()-started)/1000);const el=popup.querySelector('.voice-time');if(el)el.textContent=`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;},250);
