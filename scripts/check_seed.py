@@ -51,7 +51,7 @@ def main():
     print(f"数值越界条数（能量≤900，营养素各≤100且三大营养素总和≤100.5 g）: {len(out_of_range)} {out_of_range}")
     print(f"alias 为 0: {zero_alias}")
     print(f"格式或数值无效: {len(bad_rows) + len(invalid)}")
-    return int(header != list(FIELDS) or len(rows) != 1312 or bool(duplicates or empty or deviations or out_of_range or zero_alias or bad_rows or invalid))
+    return int(header != list(FIELDS) or len(rows) != 1260 or bool(duplicates or empty or deviations or out_of_range or zero_alias or bad_rows or invalid))
 
 
 if __name__ == "__main__":

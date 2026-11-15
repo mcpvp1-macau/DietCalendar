@@ -66,7 +66,7 @@ def test_login_upload_ready_and_soft_delete(tmp_path, monkeypatch):
         assert len(body["items"]) == 1
         assert body["items"][0]["grams"] == pytest.approx(100)
         assert body["items"][0]["confidence"] == pytest.approx(0.6)
-        assert body["items"][0]["kcal"] == pytest.approx(115, abs=0.01)
+        assert body["items"][0]["kcal"] == pytest.approx(130, abs=0.01)
         assert body["photo_url"] == "/api/media/" + body["photo_key"].lstrip("/")
         assert body["thumb_url"] == "/api/media/" + body["thumb_key"].lstrip("/")
         assert body["totals"] == body["summary"]
@@ -137,7 +137,7 @@ def test_manual_nutrition_and_food_recalculation(tmp_path, monkeypatch):
         client.post("/login", data={"passcode": "2580"})
         conn = db.connect()
         try:
-            food = conn.execute("SELECT * FROM foods WHERE name='米饭'").fetchone()
+            food = conn.execute("SELECT * FROM foods WHERE name='米饭（熟）'").fetchone()
             with conn:
                 meal_id = conn.execute("INSERT INTO meals (eaten_at, slot, status) VALUES ('2026-01-01T12:00:00', 'lunch', 'ready')").lastrowid
         finally:
@@ -212,7 +212,7 @@ def test_sourced_override_survives_reload_and_scales(tmp_path, monkeypatch):
     with TestClient(app) as client:
         client.post('/login', data={'passcode': '2580'})
         conn = db.connect()
-        food = conn.execute("SELECT id FROM foods WHERE name='米饭'").fetchone()
+        food = conn.execute("SELECT id FROM foods WHERE name='米饭（熟）'").fetchone()
         with conn:
             meal_id = conn.execute("INSERT INTO meals (eaten_at, slot, status) VALUES ('2026-01-01T12:00:00', 'lunch', 'ready')").lastrowid
         conn.close()

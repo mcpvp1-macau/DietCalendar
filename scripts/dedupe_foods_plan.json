@@ -1,0 +1,1634 @@
+{
+  "米饭": [
+    {
+      "name": "米饭",
+      "alias": "白饭|大米饭",
+      "category": "主食/谷物",
+      "kcal100": "116.7",
+      "protein100": "2.6",
+      "fat100": "0.3",
+      "carb100": "25.9",
+      "fiber100": "0.3",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "米饭（熟）",
+      "alias": "熟米饭",
+      "category": "主食/谷物",
+      "kcal100": "130.0",
+      "protein100": "2.36",
+      "fat100": "0.19",
+      "carb100": "28.73",
+      "fiber100": "",
+      "default_g": "180",
+      "source": "USDA"
+    }
+  ],
+  "鸡肝": [
+    {
+      "name": "鸡肝",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "121.0",
+      "protein100": "17.0",
+      "fat100": "5.0",
+      "carb100": "2.0",
+      "fiber100": "0",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "鸡肝（生）",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "119.0",
+      "protein100": "16.92",
+      "fat100": "4.83",
+      "carb100": "0.73",
+      "fiber100": "0",
+      "default_g": "50",
+      "source": "USDA"
+    }
+  ],
+  "猪里脊": [
+    {
+      "name": "猪里脊",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "120.0",
+      "protein100": "21.0",
+      "fat100": "4.0",
+      "carb100": "0.0",
+      "fiber100": "0",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "猪里脊（生）",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "109.0",
+      "protein100": "20.95",
+      "fat100": "2.17",
+      "carb100": "0.0",
+      "fiber100": "0",
+      "default_g": "150",
+      "source": "USDA"
+    }
+  ],
+  "猪瘦肉": [
+    {
+      "name": "猪瘦肉",
+      "alias": "瘦猪肉",
+      "category": "蛋白类",
+      "kcal100": "134.0",
+      "protein100": "20.0",
+      "fat100": "6.0",
+      "carb100": "0.0",
+      "fiber100": "0",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "猪瘦肉（生）",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "134.0",
+      "protein100": "21.2",
+      "fat100": "4.86",
+      "carb100": "0.0",
+      "fiber100": "0",
+      "default_g": "100",
+      "source": "USDA"
+    }
+  ],
+  "五花肉": [
+    {
+      "name": "五花肉",
+      "alias": "猪五花",
+      "category": "蛋白类",
+      "kcal100": "369.0",
+      "protein100": "9.0",
+      "fat100": "37.0",
+      "carb100": "0.0",
+      "fiber100": "0",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "五花肉（生）",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "518.0",
+      "protein100": "9.34",
+      "fat100": "53.01",
+      "carb100": "0.0",
+      "fiber100": "0",
+      "default_g": "100",
+      "source": "USDA"
+    }
+  ],
+  "羊腿肉": [
+    {
+      "name": "羊腿肉",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "143.0",
+      "protein100": "20.0",
+      "fat100": "7.0",
+      "carb100": "0.0",
+      "fiber100": "0",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "羊腿肉（生）",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "209.0",
+      "protein100": "18.47",
+      "fat100": "14.42",
+      "carb100": "0.0",
+      "fiber100": "0",
+      "default_g": "150",
+      "source": "USDA"
+    }
+  ],
+  "鲈鱼": [
+    {
+      "name": "鲈鱼",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "99.0",
+      "protein100": "18.0",
+      "fat100": "3.0",
+      "carb100": "0.0",
+      "fiber100": "0",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "鲈鱼（生）",
+      "alias": "海鲈鱼（生）|海鲈鱼",
+      "category": "蛋白类",
+      "kcal100": "97.0",
+      "protein100": "18.43",
+      "fat100": "2.0",
+      "carb100": "0.0",
+      "fiber100": "0",
+      "default_g": "150",
+      "source": "USDA"
+    }
+  ],
+  "草鱼": [
+    {
+      "name": "草鱼",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "117.0",
+      "protein100": "18.0",
+      "fat100": "5.0",
+      "carb100": "0.0",
+      "fiber100": "0",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "草鱼（生）",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "127.0",
+      "protein100": "17.83",
+      "fat100": "5.6",
+      "carb100": "0.0",
+      "fiber100": "0",
+      "default_g": "150",
+      "source": "EST"
+    }
+  ],
+  "鲫鱼": [
+    {
+      "name": "鲫鱼",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "99.0",
+      "protein100": "18.0",
+      "fat100": "3.0",
+      "carb100": "0.0",
+      "fiber100": "0",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "鲫鱼（生）",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "127.0",
+      "protein100": "17.83",
+      "fat100": "5.6",
+      "carb100": "0.0",
+      "fiber100": "0",
+      "default_g": "150",
+      "source": "EST"
+    }
+  ],
+  "带鱼": [
+    {
+      "name": "带鱼",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "117.0",
+      "protein100": "18.0",
+      "fat100": "5.0",
+      "carb100": "0.0",
+      "fiber100": "0",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "带鱼（生）",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "91.0",
+      "protein100": "19.39",
+      "fat100": "0.92",
+      "carb100": "0.0",
+      "fiber100": "0",
+      "default_g": "150",
+      "source": "EST"
+    }
+  ],
+  "鳕鱼": [
+    {
+      "name": "鳕鱼",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "81.0",
+      "protein100": "18.0",
+      "fat100": "1.0",
+      "carb100": "0.0",
+      "fiber100": "0",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "鳕鱼（生）",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "82.0",
+      "protein100": "17.81",
+      "fat100": "0.67",
+      "carb100": "0.0",
+      "fiber100": "0",
+      "default_g": "150",
+      "source": "USDA"
+    }
+  ],
+  "金枪鱼": [
+    {
+      "name": "金枪鱼",
+      "alias": "吞拿鱼",
+      "category": "蛋白类",
+      "kcal100": "101.0",
+      "protein100": "23.0",
+      "fat100": "1.0",
+      "carb100": "0.0",
+      "fiber100": "0",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "金枪鱼（生）",
+      "alias": "吞拿鱼（生）",
+      "category": "蛋白类",
+      "kcal100": "109.0",
+      "protein100": "24.4",
+      "fat100": "0.49",
+      "carb100": "0.0",
+      "fiber100": "0",
+      "default_g": "150",
+      "source": "USDA"
+    }
+  ],
+  "扇贝": [
+    {
+      "name": "扇贝",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "69.0",
+      "protein100": "12.0",
+      "fat100": "1.0",
+      "carb100": "3.0",
+      "fiber100": "0",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "扇贝（生）",
+      "alias": "扇贝柱|鲜贝柱",
+      "category": "蛋白类",
+      "kcal100": "69.0",
+      "protein100": "12.06",
+      "fat100": "0.49",
+      "carb100": "3.18",
+      "fiber100": "0",
+      "default_g": "100",
+      "source": "USDA"
+    }
+  ],
+  "蛤蜊": [
+    {
+      "name": "蛤蜊",
+      "alias": "花蛤",
+      "category": "蛋白类",
+      "kcal100": "74.0",
+      "protein100": "10.0",
+      "fat100": "2.0",
+      "carb100": "4.0",
+      "fiber100": "0",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "蛤蜊（生）",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "86.0",
+      "protein100": "14.67",
+      "fat100": "0.96",
+      "carb100": "3.57",
+      "fiber100": "0",
+      "default_g": "100",
+      "source": "USDA"
+    }
+  ],
+  "鱿鱼": [
+    {
+      "name": "鱿鱼",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "85.0",
+      "protein100": "16.0",
+      "fat100": "1.0",
+      "carb100": "3.0",
+      "fiber100": "0",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "鱿鱼（生）",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "92.0",
+      "protein100": "15.58",
+      "fat100": "1.38",
+      "carb100": "3.08",
+      "fiber100": "0",
+      "default_g": "100",
+      "source": "USDA"
+    }
+  ],
+  "鸭蛋": [
+    {
+      "name": "鸭蛋",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "182.0",
+      "protein100": "13.0",
+      "fat100": "14.0",
+      "carb100": "1.0",
+      "fiber100": "0",
+      "default_g": "70",
+      "source": "EST"
+    },
+    {
+      "name": "鸭蛋（生）",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "185.0",
+      "protein100": "12.81",
+      "fat100": "13.77",
+      "carb100": "1.45",
+      "fiber100": "0",
+      "default_g": "50",
+      "source": "USDA"
+    }
+  ],
+  "鹌鹑蛋": [
+    {
+      "name": "鹌鹑蛋",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "155.0",
+      "protein100": "13.0",
+      "fat100": "11.0",
+      "carb100": "1.0",
+      "fiber100": "0",
+      "default_g": "50",
+      "source": "EST"
+    },
+    {
+      "name": "鹌鹑蛋（生）",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "158.0",
+      "protein100": "13.05",
+      "fat100": "11.09",
+      "carb100": "0.41",
+      "fiber100": "0",
+      "default_g": "50",
+      "source": "USDA"
+    }
+  ],
+  "毛豆": [
+    {
+      "name": "毛豆",
+      "alias": "青豆荚",
+      "category": "蛋白类",
+      "kcal100": "125.0",
+      "protein100": "12.0",
+      "fat100": "5.0",
+      "carb100": "8.0",
+      "fiber100": "4",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "毛豆（熟）",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "141",
+      "protein100": "12.35",
+      "fat100": "6.4",
+      "carb100": "11.05",
+      "fiber100": "4.2",
+      "default_g": "100",
+      "source": "USDA"
+    },
+    {
+      "name": "毛豆（鲜）",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "147",
+      "protein100": "12.95",
+      "fat100": "6.8",
+      "carb100": "11.05",
+      "fiber100": "4.2",
+      "default_g": "100",
+      "source": "USDA"
+    }
+  ],
+  "西兰花": [
+    {
+      "name": "西兰花",
+      "alias": "绿花菜",
+      "category": "蔬菜",
+      "kcal100": "30.8",
+      "protein100": "2.8",
+      "fat100": "0.4",
+      "carb100": "4.0",
+      "fiber100": "2.6",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "西兰花（生）",
+      "alias": "生西兰花",
+      "category": "蔬菜",
+      "kcal100": "41.2",
+      "protein100": "2.82",
+      "fat100": "0.37",
+      "carb100": "6.64",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "西兰花（熟）",
+      "alias": "熟西兰花",
+      "category": "蔬菜",
+      "kcal100": "41.9",
+      "protein100": "2.38",
+      "fat100": "0.41",
+      "carb100": "7.18",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    }
+  ],
+  "菠菜": [
+    {
+      "name": "菠菜",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "23.2",
+      "protein100": "2.9",
+      "fat100": "0.4",
+      "carb100": "2.0",
+      "fiber100": "2.2",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "菠菜（熟）",
+      "alias": "熟菠菜",
+      "category": "蔬菜",
+      "kcal100": "29.2",
+      "protein100": "2.97",
+      "fat100": "0.26",
+      "carb100": "3.75",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "菠菜（生）",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "28.0",
+      "protein100": "2.6",
+      "fat100": "0.3",
+      "carb100": "4.5",
+      "fiber100": "1.7",
+      "default_g": "150",
+      "source": "CFCT6"
+    }
+  ],
+  "莲藕": [
+    {
+      "name": "莲藕",
+      "alias": "藕",
+      "category": "蔬菜",
+      "kcal100": "72.9",
+      "protein100": "2.0",
+      "fat100": "0.1",
+      "carb100": "16.0",
+      "fiber100": "2",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "莲藕（生）",
+      "alias": "生莲藕",
+      "category": "蔬菜",
+      "kcal100": "74.0",
+      "protein100": "2.6",
+      "fat100": "0.1",
+      "carb100": "17.23",
+      "fiber100": "4.9",
+      "default_g": "100",
+      "source": "USDA"
+    },
+    {
+      "name": "莲藕（熟）",
+      "alias": "熟莲藕",
+      "category": "蔬菜",
+      "kcal100": "66.0",
+      "protein100": "1.58",
+      "fat100": "0.07",
+      "carb100": "16.02",
+      "fiber100": "3.1",
+      "default_g": "100",
+      "source": "USDA"
+    }
+  ],
+  "香菇": [
+    {
+      "name": "香菇",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "29.3",
+      "protein100": "2.2",
+      "fat100": "0.5",
+      "carb100": "4.0",
+      "fiber100": "2.5",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "香菇（生）",
+      "alias": "生香菇",
+      "category": "蔬菜",
+      "kcal100": "40.5",
+      "protein100": "2.24",
+      "fat100": "0.49",
+      "carb100": "6.79",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "香菇（熟）",
+      "alias": "熟香菇",
+      "category": "蔬菜",
+      "kcal100": "65.8",
+      "protein100": "1.56",
+      "fat100": "0.22",
+      "carb100": "14.39",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "香菇（干）",
+      "alias": "干香菇",
+      "category": "蔬菜",
+      "kcal100": "274",
+      "protein100": "20",
+      "fat100": "1.2",
+      "carb100": "61.7",
+      "fiber100": "31.6",
+      "default_g": "100",
+      "source": "CFCT6"
+    }
+  ],
+  "金针菇": [
+    {
+      "name": "金针菇",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "34.4",
+      "protein100": "2.7",
+      "fat100": "0.4",
+      "carb100": "5.0",
+      "fiber100": "2.7",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "金针菇（生）",
+      "alias": "生金针菇",
+      "category": "蔬菜",
+      "kcal100": "44.5",
+      "protein100": "2.66",
+      "fat100": "0.29",
+      "carb100": "7.81",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "金针菇（熟）",
+      "alias": "熟金针菇",
+      "category": "蔬菜",
+      "kcal100": "41.5",
+      "protein100": "2.7",
+      "fat100": "0.3",
+      "carb100": "7",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    }
+  ],
+  "平菇": [
+    {
+      "name": "平菇",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "31.6",
+      "protein100": "3.0",
+      "fat100": "0.4",
+      "carb100": "4.0",
+      "fiber100": "2",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "平菇（生）",
+      "alias": "生平菇",
+      "category": "蔬菜",
+      "kcal100": "41.3",
+      "protein100": "3.31",
+      "fat100": "0.41",
+      "carb100": "6.09",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "平菇（熟）",
+      "alias": "熟平菇",
+      "category": "蔬菜",
+      "kcal100": "41.6",
+      "protein100": "3",
+      "fat100": "0.4",
+      "carb100": "6.5",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    }
+  ],
+  "口蘑": [
+    {
+      "name": "口蘑",
+      "alias": "白蘑菇",
+      "category": "蔬菜",
+      "kcal100": "26.7",
+      "protein100": "3.0",
+      "fat100": "0.3",
+      "carb100": "3.0",
+      "fiber100": "1",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "口蘑（生）",
+      "alias": "生口蘑",
+      "category": "蔬菜",
+      "kcal100": "28.5",
+      "protein100": "3.09",
+      "fat100": "0.34",
+      "carb100": "3.26",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "口蘑（熟）",
+      "alias": "熟口蘑",
+      "category": "蔬菜",
+      "kcal100": "34.1",
+      "protein100": "2.17",
+      "fat100": "0.47",
+      "carb100": "5.29",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    }
+  ],
+  "芹菜": [
+    {
+      "name": "芹菜",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "15.0",
+      "protein100": "0.8",
+      "fat100": "0.2",
+      "carb100": "2.5",
+      "fiber100": "1.5",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "芹菜（生）",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "22.0",
+      "protein100": "1.2",
+      "fat100": "0.2",
+      "carb100": "4.5",
+      "fiber100": "1.2",
+      "default_g": "150",
+      "source": "CFCT6"
+    }
+  ],
+  "胡萝卜": [
+    {
+      "name": "胡萝卜",
+      "alias": "红萝卜",
+      "category": "蔬菜",
+      "kcal100": "37.4",
+      "protein100": "0.9",
+      "fat100": "0.2",
+      "carb100": "8.0",
+      "fiber100": "2.8",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "胡萝卜（生）",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "39.0",
+      "protein100": "1.0",
+      "fat100": "0.2",
+      "carb100": "8.8",
+      "fiber100": "1.1",
+      "default_g": "100",
+      "source": "CFCT6"
+    }
+  ],
+  "白萝卜": [
+    {
+      "name": "白萝卜",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "19.3",
+      "protein100": "0.6",
+      "fat100": "0.1",
+      "carb100": "4.0",
+      "fiber100": "1.5",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "白萝卜（生）",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "18.0",
+      "protein100": "0.6",
+      "fat100": "0.1",
+      "carb100": "4.1",
+      "fiber100": "1.6",
+      "default_g": "100",
+      "source": "USDA"
+    }
+  ],
+  "大葱": [
+    {
+      "name": "大葱",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "28.7",
+      "protein100": "1.5",
+      "fat100": "0.3",
+      "carb100": "5.0",
+      "fiber100": "2",
+      "default_g": "30",
+      "source": "EST"
+    },
+    {
+      "name": "大葱（生）",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "34.0",
+      "protein100": "1.9",
+      "fat100": "0.4",
+      "carb100": "6.5",
+      "fiber100": "2.4",
+      "default_g": "100",
+      "source": "USDA"
+    }
+  ],
+  "黄豆芽": [
+    {
+      "name": "黄豆芽",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "41.5",
+      "protein100": "4.0",
+      "fat100": "1.5",
+      "carb100": "3.0",
+      "fiber100": "1",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "黄豆芽（生）",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "47.0",
+      "protein100": "4.5",
+      "fat100": "1.6",
+      "carb100": "4.5",
+      "fiber100": "1.5",
+      "default_g": "150",
+      "source": "CFCT6"
+    }
+  ],
+  "菜花": [
+    {
+      "name": "菜花",
+      "alias": "花椰菜",
+      "category": "蔬菜",
+      "kcal100": "22.7",
+      "protein100": "2.0",
+      "fat100": "0.3",
+      "carb100": "3.0",
+      "fiber100": "2",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "菜花（熟）",
+      "alias": "熟菜花",
+      "category": "蔬菜",
+      "kcal100": "27.9",
+      "protein100": "1.84",
+      "fat100": "0.45",
+      "carb100": "4.11",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "菜花（生）",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "25.0",
+      "protein100": "1.92",
+      "fat100": "0.28",
+      "carb100": "3.97",
+      "fiber100": "2.0",
+      "default_g": "150",
+      "source": "EST"
+    }
+  ],
+  "紫甘蓝": [
+    {
+      "name": "紫甘蓝",
+      "alias": "紫包菜",
+      "category": "蔬菜",
+      "kcal100": "31.4",
+      "protein100": "1.4",
+      "fat100": "0.2",
+      "carb100": "6.0",
+      "fiber100": "2",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "紫甘蓝（生）",
+      "alias": "生紫甘蓝",
+      "category": "蔬菜",
+      "kcal100": "36.6",
+      "protein100": "1.43",
+      "fat100": "0.16",
+      "carb100": "7.37",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "紫甘蓝（熟）",
+      "alias": "熟紫甘蓝",
+      "category": "蔬菜",
+      "kcal100": "34.6",
+      "protein100": "1.51",
+      "fat100": "0.09",
+      "carb100": "6.94",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    }
+  ],
+  "冬瓜": [
+    {
+      "name": "冬瓜",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "11.4",
+      "protein100": "0.4",
+      "fat100": "0.2",
+      "carb100": "2.0",
+      "fiber100": "0.7",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "冬瓜（生）",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "11.4",
+      "protein100": "0.4",
+      "fat100": "0.2",
+      "carb100": "2.0",
+      "fiber100": "0.7",
+      "default_g": "150",
+      "source": "EST"
+    }
+  ],
+  "苦瓜": [
+    {
+      "name": "苦瓜",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "17.8",
+      "protein100": "1.0",
+      "fat100": "0.2",
+      "carb100": "3.0",
+      "fiber100": "2",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "苦瓜（生）",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "22.0",
+      "protein100": "1.0",
+      "fat100": "0.1",
+      "carb100": "4.9",
+      "fiber100": "1.4",
+      "default_g": "150",
+      "source": "CFCT6"
+    }
+  ],
+  "丝瓜": [
+    {
+      "name": "丝瓜",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "17.8",
+      "protein100": "1.0",
+      "fat100": "0.2",
+      "carb100": "3.0",
+      "fiber100": "1",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "丝瓜（生）",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "20.0",
+      "protein100": "1.2",
+      "fat100": "0.2",
+      "carb100": "3.8",
+      "fiber100": "1.1",
+      "default_g": "150",
+      "source": "EST"
+    }
+  ],
+  "西葫芦": [
+    {
+      "name": "西葫芦",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "19.5",
+      "protein100": "1.2",
+      "fat100": "0.3",
+      "carb100": "3.0",
+      "fiber100": "1",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "西葫芦（生）",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "19.0",
+      "protein100": "0.8",
+      "fat100": "0.2",
+      "carb100": "3.8",
+      "fiber100": "0.6",
+      "default_g": "150",
+      "source": "CFCT6"
+    }
+  ],
+  "秋葵": [
+    {
+      "name": "秋葵",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "29.8",
+      "protein100": "2.0",
+      "fat100": "0.2",
+      "carb100": "5.0",
+      "fiber100": "3",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "秋葵（生）",
+      "alias": "生秋葵",
+      "category": "蔬菜",
+      "kcal100": "39.2",
+      "protein100": "1.93",
+      "fat100": "0.19",
+      "carb100": "7.45",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "秋葵（熟）",
+      "alias": "熟秋葵",
+      "category": "蔬菜",
+      "kcal100": "27.4",
+      "protein100": "1.87",
+      "fat100": "0.21",
+      "carb100": "4.51",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    }
+  ],
+  "芦笋": [
+    {
+      "name": "芦笋",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "17.7",
+      "protein100": "2.2",
+      "fat100": "0.1",
+      "carb100": "2.0",
+      "fiber100": "2",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "芦笋（生）",
+      "alias": "生芦笋",
+      "category": "蔬菜",
+      "kcal100": "25.4",
+      "protein100": "2.2",
+      "fat100": "0.12",
+      "carb100": "3.88",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "芦笋（熟）",
+      "alias": "熟芦笋",
+      "category": "蔬菜",
+      "kcal100": "28.0",
+      "protein100": "2.4",
+      "fat100": "0.22",
+      "carb100": "4.11",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    }
+  ],
+  "四季豆": [
+    {
+      "name": "四季豆",
+      "alias": "芸豆",
+      "category": "蔬菜",
+      "kcal100": "29.8",
+      "protein100": "2.0",
+      "fat100": "0.2",
+      "carb100": "5.0",
+      "fiber100": "2",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "四季豆（生）",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "31.0",
+      "protein100": "2.0",
+      "fat100": "0.4",
+      "carb100": "5.7",
+      "fiber100": "1.5",
+      "default_g": "150",
+      "source": "CFCT6"
+    }
+  ],
+  "腰果": [
+    {
+      "name": "腰果",
+      "alias": "",
+      "category": "饮品/零食",
+      "kcal100": "588.0",
+      "protein100": "18.0",
+      "fat100": "44.0",
+      "carb100": "30.0",
+      "fiber100": "3",
+      "default_g": "30",
+      "source": "EST"
+    },
+    {
+      "name": "腰果（生）",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "553.0",
+      "protein100": "18.22",
+      "fat100": "43.85",
+      "carb100": "30.19",
+      "fiber100": "3.3",
+      "default_g": "15",
+      "source": "USDA"
+    }
+  ],
+  "开心果": [
+    {
+      "name": "开心果",
+      "alias": "",
+      "category": "饮品/零食",
+      "kcal100": "597.0",
+      "protein100": "20.0",
+      "fat100": "45.0",
+      "carb100": "28.0",
+      "fiber100": "10",
+      "default_g": "30",
+      "source": "EST"
+    },
+    {
+      "name": "开心果（生）",
+      "alias": "",
+      "category": "蛋白类",
+      "kcal100": "560.0",
+      "protein100": "20.16",
+      "fat100": "45.32",
+      "carb100": "27.17",
+      "fiber100": "10.6",
+      "default_g": "15",
+      "source": "USDA"
+    }
+  ],
+  "荷兰豆": [
+    {
+      "name": "荷兰豆",
+      "alias": "甜豆荚",
+      "category": "蔬菜",
+      "kcal100": "35.8",
+      "protein100": "2.5",
+      "fat100": "0.2",
+      "carb100": "6",
+      "fiber100": "2.5",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "荷兰豆（生）",
+      "alias": "甜豆（生）",
+      "category": "蔬菜",
+      "kcal100": "30.0",
+      "protein100": "2.5",
+      "fat100": "0.3",
+      "carb100": "4.9",
+      "fiber100": "1.4",
+      "default_g": "150",
+      "source": "CFCT6"
+    }
+  ],
+  "娃娃菜": [
+    {
+      "name": "娃娃菜",
+      "alias": "小黄白菜",
+      "category": "蔬菜",
+      "kcal100": "16.6",
+      "protein100": "1.2",
+      "fat100": "0.2",
+      "carb100": "2.5",
+      "fiber100": "1",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "娃娃菜（生）",
+      "alias": "生娃娃菜",
+      "category": "蔬菜",
+      "kcal100": "16.6",
+      "protein100": "1.2",
+      "fat100": "0.2",
+      "carb100": "2.5",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "娃娃菜（熟）",
+      "alias": "熟娃娃菜",
+      "category": "蔬菜",
+      "kcal100": "17.4",
+      "protein100": "1.1",
+      "fat100": "0.2",
+      "carb100": "2.8",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    }
+  ],
+  "芥蓝": [
+    {
+      "name": "芥蓝",
+      "alias": "芥兰",
+      "category": "蔬菜",
+      "kcal100": "26.7",
+      "protein100": "2",
+      "fat100": "0.3",
+      "carb100": "4",
+      "fiber100": "2",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "芥蓝（生）",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "26.0",
+      "protein100": "1.2",
+      "fat100": "0.76",
+      "carb100": "3.37",
+      "fiber100": "2.6",
+      "default_g": "150",
+      "source": "EST"
+    }
+  ],
+  "空心菜": [
+    {
+      "name": "空心菜",
+      "alias": "通菜",
+      "category": "蔬菜",
+      "kcal100": "21.8",
+      "protein100": "2",
+      "fat100": "0.2",
+      "carb100": "3",
+      "fiber100": "2",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "空心菜（熟）",
+      "alias": "熟空心菜",
+      "category": "蔬菜",
+      "kcal100": "28.7",
+      "protein100": "2.5",
+      "fat100": "0.3",
+      "carb100": "4",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "空心菜（生）",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "14.0",
+      "protein100": "1.5",
+      "fat100": "0.2",
+      "carb100": "1.75",
+      "fiber100": "1.5",
+      "default_g": "150",
+      "source": "EST"
+    }
+  ],
+  "茼蒿": [
+    {
+      "name": "茼蒿",
+      "alias": "蓬蒿菜",
+      "category": "蔬菜",
+      "kcal100": "22.7",
+      "protein100": "2",
+      "fat100": "0.3",
+      "carb100": "3",
+      "fiber100": "2",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "茼蒿（生）",
+      "alias": "生茼蒿",
+      "category": "蔬菜",
+      "kcal100": "30.6",
+      "protein100": "3.36",
+      "fat100": "0.56",
+      "carb100": "3.02",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "茼蒿（熟）",
+      "alias": "熟茼蒿",
+      "category": "蔬菜",
+      "kcal100": "24.6",
+      "protein100": "1.64",
+      "fat100": "0.09",
+      "carb100": "4.31",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    }
+  ],
+  "苋菜": [
+    {
+      "name": "苋菜",
+      "alias": "红苋菜",
+      "category": "蔬菜",
+      "kcal100": "22.7",
+      "protein100": "2",
+      "fat100": "0.3",
+      "carb100": "3",
+      "fiber100": "2",
+      "default_g": "150",
+      "source": "EST"
+    },
+    {
+      "name": "苋菜（熟）",
+      "alias": "熟苋菜",
+      "category": "蔬菜",
+      "kcal100": "26.5",
+      "protein100": "2.11",
+      "fat100": "0.18",
+      "carb100": "4.11",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    }
+  ],
+  "无花果": [
+    {
+      "name": "无花果",
+      "alias": "鲜无花果",
+      "category": "水果",
+      "kcal100": "70.7",
+      "protein100": "1",
+      "fat100": "0.3",
+      "carb100": "16",
+      "fiber100": "3",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "无花果（干）",
+      "alias": "无花果干|干无花果",
+      "category": "水果",
+      "kcal100": "249",
+      "protein100": "3.3",
+      "fat100": "0.93",
+      "carb100": "63.87",
+      "fiber100": "9.8",
+      "default_g": "100",
+      "source": "USDA"
+    }
+  ],
+  "羽衣甘蓝": [
+    {
+      "name": "羽衣甘蓝",
+      "alias": "羽衣菜|凯尔菜",
+      "category": "蔬菜",
+      "kcal100": "42.8",
+      "protein100": "2.92",
+      "fat100": "1.49",
+      "carb100": "4.42",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "羽衣甘蓝（生）",
+      "alias": "生羽衣甘蓝",
+      "category": "蔬菜",
+      "kcal100": "42.8",
+      "protein100": "2.92",
+      "fat100": "1.49",
+      "carb100": "4.42",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "羽衣甘蓝（熟）",
+      "alias": "熟羽衣甘蓝",
+      "category": "蔬菜",
+      "kcal100": "43.8",
+      "protein100": "2.94",
+      "fat100": "1.21",
+      "carb100": "5.3",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    }
+  ],
+  "杏鲍菇": [
+    {
+      "name": "杏鲍菇",
+      "alias": "刺芹侧耳",
+      "category": "蔬菜",
+      "kcal100": "32.7",
+      "protein100": "2.5",
+      "fat100": "0.3",
+      "carb100": "5",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "杏鲍菇（生）",
+      "alias": "生杏鲍菇",
+      "category": "蔬菜",
+      "kcal100": "32.7",
+      "protein100": "2.5",
+      "fat100": "0.3",
+      "carb100": "5",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "杏鲍菇（熟）",
+      "alias": "熟杏鲍菇",
+      "category": "蔬菜",
+      "kcal100": "37.5",
+      "protein100": "2.7",
+      "fat100": "0.3",
+      "carb100": "6",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    }
+  ],
+  "荸荠": [
+    {
+      "name": "荸荠",
+      "alias": "马蹄|地栗",
+      "category": "蔬菜",
+      "kcal100": "97.0",
+      "protein100": "1.4",
+      "fat100": "0.1",
+      "carb100": "23.94",
+      "fiber100": "3.0",
+      "default_g": "100",
+      "source": "USDA"
+    },
+    {
+      "name": "荸荠（生）",
+      "alias": "生马蹄|生荸荠",
+      "category": "蔬菜",
+      "kcal100": "97.0",
+      "protein100": "1.4",
+      "fat100": "0.1",
+      "carb100": "23.94",
+      "fiber100": "3.0",
+      "default_g": "100",
+      "source": "USDA"
+    },
+    {
+      "name": "荸荠（熟）",
+      "alias": "熟马蹄|熟荸荠",
+      "category": "蔬菜",
+      "kcal100": "98.1",
+      "protein100": "1.3",
+      "fat100": "0.1",
+      "carb100": "23",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    }
+  ],
+  "菜心": [
+    {
+      "name": "菜心",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "26.7",
+      "protein100": "2",
+      "fat100": "0.3",
+      "carb100": "4",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "菜心（生）",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "13.0",
+      "protein100": "1.5",
+      "fat100": "0.2",
+      "carb100": "1.68",
+      "fiber100": "1.0",
+      "default_g": "150",
+      "source": "EST"
+    }
+  ],
+  "樱桃萝卜": [
+    {
+      "name": "樱桃萝卜",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "16.0",
+      "protein100": "0.68",
+      "fat100": "0.1",
+      "carb100": "3.4",
+      "fiber100": "1.6",
+      "default_g": "100",
+      "source": "USDA"
+    },
+    {
+      "name": "樱桃萝卜（生）",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "19.0",
+      "protein100": "0.8",
+      "fat100": "0.0",
+      "carb100": "4.3",
+      "fiber100": "0.8",
+      "default_g": "100",
+      "source": "CFCT6"
+    }
+  ],
+  "青萝卜": [
+    {
+      "name": "青萝卜",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "24.9",
+      "protein100": "1",
+      "fat100": "0.1",
+      "carb100": "5",
+      "fiber100": "",
+      "default_g": "100",
+      "source": "EST"
+    },
+    {
+      "name": "青萝卜（生）",
+      "alias": "",
+      "category": "蔬菜",
+      "kcal100": "18.0",
+      "protein100": "0.6",
+      "fat100": "0.1",
+      "carb100": "4.1",
+      "fiber100": "1.6",
+      "default_g": "100",
+      "source": "EST"
+    }
+  ]
+}

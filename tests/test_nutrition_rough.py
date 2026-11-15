@@ -122,11 +122,11 @@ def test_rough_match_persists_through_patch(tmp_path, monkeypatch):
         result = client.patch(f'/api/meals/{meal_id}', json={'items': [item]})
         assert result.status_code == 200
         saved = client.get(f'/api/meals/{meal_id}').json()['items'][0]
-        assert saved['rough_match_name'] == '米饭'
+        assert saved['rough_match_name'] == '米饭（熟）'
         assert saved['rough_match_food_id'] is not None
         assert saved['hasPer100'] is True
-        assert saved['per100']['kcal'] == pytest.approx(116.7)
-        assert saved['kcal'] == pytest.approx(116.7)
+        assert saved['per100']['kcal'] == pytest.approx(130)
+        assert saved['kcal'] == pytest.approx(130)
 
 
 def test_unmatched_rough_basis_survives_patch(tmp_path, monkeypatch):

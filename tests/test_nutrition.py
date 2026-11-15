@@ -20,7 +20,7 @@ def item(name, grams, method='煮', confidence=0.9):
 def test_rice():
     with connection() as conn:
         result = compute_items(conn, [item('米饭', 180)])
-        assert result['kcal_food'] == 210 and result['kcal_total'] == 210
+        assert result['kcal_food'] == 235 and result['kcal_total'] == 235
 
 
 def test_chicken():
@@ -61,10 +61,10 @@ def test_matching():
     with connection() as conn:
         assert normalize_name(' ＡＢＣ（熟） , 米饭 ') == 'abc米饭'
         row, confidence, how, state = match_food(conn, '白饭')
-        assert row['name'] == '米饭' and confidence == 1 and how == 'alias'
+        assert row['name'] == '米饭（熟）' and confidence == 1 and how == 'alias'
         conn.execute('INSERT INTO aliases (raw_name, food_id) VALUES (?, ?)', ('自定义饭', row['id']))
         assert match_food(conn, '自定义饭')[2] == 'alias'
-        assert match_food(conn, '米饭饭')[0]['name'] == '米饭'
+        assert match_food(conn, '米饭饭')[0]['name'] == '米饭（熟）'
         assert match_food(conn, '米饭饭')[2] == 'substring'
 
 
@@ -95,7 +95,7 @@ def test_state_and_variant_matching():
             ('黑豆（熟）', '黑豆（熟）', 160.4, 'cooked'),
             ('奶粉', '奶粉（全脂）', None, 'unknown'),
             ('脱脂奶粉', '奶粉（脱脂）', None, 'unknown'),
-            ('白饭', '米饭', None, 'unknown'),
+            ('白饭', '米饭（熟）', 130, 'cooked'),
             ('番茄炒蛋', '番茄炒蛋', None, 'unknown'),
             ('可乐', '可乐', None, 'unknown'),
             ('无花果干', '无花果（干）', 249, 'raw'),
@@ -116,7 +116,7 @@ def test_all_normalized_collisions_are_deterministic():
         for row in conn.execute('SELECT * FROM foods ORDER BY id'):
             groups.setdefault(normalize_name(row['name']), []).append(row)
         collisions = [rows for rows in groups.values() if len(rows) > 1]
-        assert len(collisions) == 134  # 油浸与水浸金枪鱼罐头归一化后同名
+        assert len(collisions) == 100  # 油浸与水浸金枪鱼罐头归一化后同名
         for rows in collisions:
             for row in rows:
                 result = match_food(conn, row['name'])

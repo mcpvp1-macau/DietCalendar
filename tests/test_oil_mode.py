@@ -55,7 +55,7 @@ def test_modes_and_validation(meal_client):
 def test_manual_oil_and_quick_method(meal_client):
     client, url = meal_client
     conn = db.connect()
-    rice_id = conn.execute("SELECT id FROM foods WHERE name='米饭'").fetchone()['id']
+    rice_id = conn.execute("SELECT id FROM foods WHERE name='米饭（熟）'").fetchone()['id']
     oil_id = conn.execute("SELECT id FROM foods WHERE name='花生油'").fetchone()['id']
     conn.close()
     rice = {'food_id': rice_id, 'name': '米饭', 'grams': 200, 'method': '炒'}
@@ -64,12 +64,12 @@ def test_manual_oil_and_quick_method(meal_client):
     response = client.patch(url, json={'oil_mode': 'manual', 'items': [rice, oil]})
     assert response.status_code == 200
     meal = response.json()
-    assert meal['oil_mode'] == 'manual' and meal['est_kcal'] == pytest.approx(278.4)
+    assert meal['oil_mode'] == 'manual' and meal['est_kcal'] == pytest.approx(305)
     assert next(item for item in meal['items'] if item['is_oil'])['grams'] == 5
     assert next(item for item in meal['items'] if item['is_oil'])['matched'] is True
     rice['method'] = '蒸'
     meal = client.patch(url, json={'items': [rice, oil]}).json()
-    assert meal['est_kcal'] == pytest.approx(278.4)
+    assert meal['est_kcal'] == pytest.approx(305)
     assert next(item for item in meal['items'] if item['is_oil'])['grams'] == 5
     unmarked = {key: value for key, value in oil.items() if key != 'is_oil'}
     assert client.patch(url, json={'oil_mode': 'manual', 'items': [rice, unmarked]}).status_code == 422

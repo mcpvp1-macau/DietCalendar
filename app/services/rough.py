@@ -43,7 +43,7 @@ def classify(name: str) -> str:
 
 
 def match_seed(conn, name: str):
-    """仅匹配当前种子名称；包含匹配必须唯一。"""
+    """匹配种子名称或精确别名；包含匹配必须唯一。"""
     if not name:
         return None
     exact = conn.execute("SELECT id, name FROM foods WHERE retired=0 AND name=?", (name,)).fetchall()
@@ -51,6 +51,9 @@ def match_seed(conn, name: str):
         return exact[0]
     if exact:
         return None
+    aliases = conn.execute("SELECT id, name FROM foods WHERE retired=0 AND instr('|' || alias || '|', '|' || ? || '|') > 0 LIMIT 2", (name,)).fetchall()
+    if aliases:
+        return aliases[0] if len(aliases) == 1 else None
     matches = conn.execute("SELECT id, name FROM foods WHERE retired=0 AND (instr(name, ?) > 0 OR instr(?, name) > 0) LIMIT 2", (name, name)).fetchall()
     return matches[0] if len(matches) == 1 else None
 

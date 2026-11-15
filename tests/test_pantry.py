@@ -95,7 +95,7 @@ def test_label_draft_and_pantry_photo(client, monkeypatch):
 
 def test_quick_food_and_manual(client):
     conn = db.connect()
-    food = conn.execute("SELECT * FROM foods WHERE name='米饭'").fetchone()
+    food = conn.execute("SELECT * FROM foods WHERE name='米饭（熟）'").fetchone()
     conn.close()
     response = client.post('/api/meals/quick', json={'items': [
         {'food_id': food['id'], 'grams': 150},
