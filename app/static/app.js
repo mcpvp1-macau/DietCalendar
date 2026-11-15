@@ -20,7 +20,7 @@ document.body.appendChild(overlay);
 const slots = {breakfast:'早餐', lunch:'午餐', dinner:'晚餐', snack:'加餐'};
 // 与 app/routers/meals.py::_slot_for 保持一致
 const slotBoundaries = {breakfastStart:'05:00', breakfastEnd:'10:30', lunchEnd:'15:00', dinnerEnd:'21:30'};
-function slotForTime(time) { return time>=slotBoundaries.breakfastStart && time<slotBoundaries.breakfastEnd ? 'breakfast' : time<slotBoundaries.lunchEnd ? 'lunch' : time<slotBoundaries.dinnerEnd ? 'dinner' : 'snack'; }
+function slotForTime(time) { return time<slotBoundaries.breakfastStart ? 'snack' : time<slotBoundaries.breakfastEnd ? 'breakfast' : time<slotBoundaries.lunchEnd ? 'lunch' : time<slotBoundaries.dinnerEnd ? 'dinner' : 'snack'; }
 const methods = ['蒸','煮','炒','煎','炸','烤','生','其他'];
 const state = {page:'calendar', dirty:false, touched:false, savedThisVisit:false, month:monthKey(new Date()), date:dateKey(new Date()), days:[], targets:{kcal:2100,protein_g:130}, period:7, meal:null, items:[], poll:null, pollCount:0, lastMealSig:null, mealId:null, pendingSince:null, searchTimer:null, searchSeq:0, replace:null, pantryItems:[], pantrySelected:[], pantrySeq:0, pantryTimer:null};
 let noticeTimer;

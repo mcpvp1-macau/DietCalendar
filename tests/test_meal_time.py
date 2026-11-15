@@ -1,10 +1,13 @@
 """餐食时间修改的日期锁定与餐次回归测试。"""
 
+from datetime import datetime
+
 from fastapi.testclient import TestClient
 
 from app import db
 from app.config import settings
 from app.main import app
+from app.routers.meals import _slot_for
 
 
 def _meal_client(tmp_path, monkeypatch):
@@ -57,3 +60,21 @@ def test_patch_time_recomputes_slot_from_backend_boundaries(tmp_path, monkeypatc
         assert breakfast.json()["slot"] == "breakfast"
     finally:
         client.close()
+
+
+def test_slot_for_covers_all_boundary_times():
+    expected = {
+        "00:00": "snack",
+        "04:59": "snack",
+        "05:00": "breakfast",
+        "10:29": "breakfast",
+        "10:30": "lunch",
+        "14:59": "lunch",
+        "15:00": "dinner",
+        "21:29": "dinner",
+        "21:30": "snack",
+        "23:59": "snack",
+    }
+    for clock, slot in expected.items():
+        when = datetime.strptime(f"2026-11-15T{clock}", "%Y-%m-%dT%H:%M")
+        assert _slot_for(when, None) == slot, clock

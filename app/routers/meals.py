@@ -59,6 +59,8 @@ def _slot_for(when: datetime, slot: str | None) -> str:
             raise HTTPException(status_code=422, detail="slot 必须是 breakfast/lunch/dinner/snack")
         return slot
     current = when.timetz().replace(tzinfo=None)
+    if current < datetime.strptime("05:00", "%H:%M").time():
+        return "snack"
     if (
         current >= datetime.strptime("05:00", "%H:%M").time()
         and current < datetime.strptime("10:30", "%H:%M").time()
