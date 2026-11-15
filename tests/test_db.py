@@ -9,8 +9,8 @@ from app import db
 
 ALCOHOL = {"啤酒", "红葡萄酒", "白葡萄酒", "白酒"}
 CATEGORIES = {
-    "主食/谷物": 211, "蛋白类": 206, "蔬菜": 179, "水果": 114,
-    "乳制品/豆奶": 37, "中餐菜品": 238, "饮品/零食": 88, "油/调味": 132, "西式简餐": 76,
+    "主食/谷物": 211, "蛋白类": 236, "蔬菜": 179, "水果": 114,
+    "乳制品/豆奶": 37, "中餐菜品": 238, "饮品/零食": 88, "油/调味": 133, "西式简餐": 76,
 }
 
 
@@ -34,8 +34,8 @@ def test_init_and_seed(tmp_path, monkeypatch):
         assert conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
         foods = conn.execute("SELECT * FROM foods").fetchall()
-        assert len(foods) == 1281
-        assert len({food["name"] for food in foods}) == 1281
+        assert len(foods) == 1312
+        assert len({food["name"] for food in foods}) == 1312
         assert conn.execute("SELECT fiber100 FROM foods WHERE name='黄咖喱酱'").fetchone()[0] is None
         assert Counter(food["category"] for food in foods) == CATEGORIES
         guava = conn.execute("SELECT * FROM foods WHERE name='番石榴（生）'").fetchone()
@@ -58,11 +58,19 @@ def test_seed_csv_format():
         rows = list(csv.reader(file))
     header, rows = rows[0], rows[1:]
     assert header == ["name", "alias", "category", "kcal100", "protein100", "fat100", "carb100", "fiber100", "default_g", "source"]
-    assert len(rows) == 1281
+    assert len(rows) == 1312
     assert all(len(row) == 10 for row in rows)
     names = [row[0] for row in rows]
     assert all(name != "" for name in names)
     assert len(set(names)) == len(names)
+    owners = {}
+    for row in rows:
+        for term in set([row[0], *filter(None, row[1].split("|"))]):
+            assert term not in owners, (term, owners.get(term), row[0])
+            owners[term] = row[0]
+    assert owners["比目鱼"] == owners["欧洲鳎"] == "比目鱼（生）"
+    assert owners["马鲛鱼"] == "鲅鱼（生）"
+    assert owners["扇贝柱"] == "扇贝（生）"
     assert all(names.count(name) == 1 for name in ("牛排", "牛肉", "魔芋面", "狭鳕鱼"))
     assert all(row[1] != "0" for row in rows)
     for row in rows:
