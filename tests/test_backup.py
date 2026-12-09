@@ -7,10 +7,12 @@ from fastapi.testclient import TestClient
 
 from app import db
 from app.main import create_app
+from app.config import settings
 
 
 def test_backup_restore_and_validation(tmp_path, monkeypatch):
     monkeypatch.setattr(db, 'DB_PATH', tmp_path / 'dietcal.db')
+    monkeypatch.setattr(settings, 'passcode', '2580')
     monkeypatch.setenv('APP_SECRET', 'test-secret-key')
     db.init_db()
     conn = db.connect()

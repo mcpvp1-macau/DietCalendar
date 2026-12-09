@@ -313,7 +313,13 @@ def recover_interrupted():
         threading.Thread(target=_process_photo, args=(photo_id,), daemon=True).start()
 
 
-def _recalculate(conn, meal_id):
+def _recalculate(conn, meal_id, *, bounds_only=False):
+    if bounds_only:
+        total = conn.execute("SELECT est_kcal FROM meals WHERE id=?", (meal_id,)).fetchone()[0]
+        rows = conn.execute("SELECT * FROM items WHERE meal_id=?", (meal_id,)).fetchall()
+        low, high = nutrition.kcal_bounds(total, rows)
+        conn.execute("UPDATE meals SET est_kcal_low=?,est_kcal_high=? WHERE id=?", (low, high, meal_id))
+        return
     mode = conn.execute("SELECT oil_mode FROM meals WHERE id=?", (meal_id,)).fetchone()[0]
     if mode == "auto":
         conn.execute(
@@ -327,13 +333,13 @@ def _recalculate(conn, meal_id):
             _insert_item(conn, meal_id, item, None)
     rows = conn.execute("SELECT * FROM items WHERE meal_id=?", (meal_id,)).fetchall()
     total = sum(r["kcal"] for r in rows)
-    rough = any(r["rough"] for r in rows)
+    low, high = nutrition.kcal_bounds(total, rows)
     conn.execute(
         "UPDATE meals SET est_kcal=?,est_kcal_low=?,est_kcal_high=?,est_protein=? WHERE id=?",
         (
             total,
-            total * (0.7 if rough else 0.85),
-            total * (1.35 if rough else 1.15),
+            low,
+            high,
             sum(r["protein"] for r in rows),
             meal_id,
         ),
@@ -825,9 +831,10 @@ async def quick_meal(payload: QuickMeal) -> MealResponse:
             rows = _meal_items(conn, meal_id)
             total = sum(row["kcal"] for row in rows)
             protein = sum(row["protein"] for row in rows)
+            low, high = nutrition.kcal_bounds(total, rows)
             conn.execute(
                 "UPDATE meals SET est_kcal=?, est_kcal_low=?, est_kcal_high=?, est_protein=? WHERE id=?",
-                (total, total * 0.85, total * 1.15, protein, meal_id),
+                (total, low, high, protein, meal_id),
             )
         return _meal_dict(conn, _get_active_meal(conn, meal_id), rows)
     finally:
@@ -1230,7 +1237,7 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
         item_rows = _meal_items(conn, meal_id)
         total_kcal = sum(_number(item["kcal"]) for item in item_rows)
         total_protein = sum(_number(item["protein"]) for item in item_rows)
-        has_rough = any(item["rough"] for item in item_rows)
+        low, high = nutrition.kcal_bounds(total_kcal, item_rows)
         with conn:
             conn.execute(
                 """UPDATE meals SET eaten_at=?, slot=?, note=?, est_kcal=?, est_kcal_low=?,
@@ -1240,8 +1247,8 @@ async def patch_meal(meal_id: int, payload: MealPatch) -> MealResponse:
                     selected_slot,
                     note,
                     total_kcal,
-                    total_kcal * (0.7 if has_rough else 0.85),
-                    total_kcal * (1.35 if has_rough else 1.15),
+                    low,
+                    high,
                     total_protein,
                     oil_mode,
                     meal_id,

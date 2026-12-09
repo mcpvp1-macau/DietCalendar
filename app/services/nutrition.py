@@ -141,6 +141,19 @@ def derive_oil(conn, items: list[dict], oil_mode: str = "auto") -> list[dict]:
     return result
 
 
+def kcal_bounds(total: float, items) -> tuple[float, float]:
+    """全手填无区间；存在粗估则放宽；其余采用 ±15%。"""
+    items = [dict(item) for item in items]
+    if any(item.get("rough") for item in items):
+        return total * 0.7, total * 1.35
+    if items and all(item.get("manual") and item.get("food_id") is None
+                     and item.get("pantry_id") is None
+                     and not str(item.get("name_raw") or "").startswith("__pantry__:")
+                     for item in items):
+        return total, total
+    return total * 0.85, total * 1.15
+
+
 def compute_items(conn, vlm_items: list[dict]) -> dict:
     items = []
     for source in vlm_items:
@@ -162,11 +175,9 @@ def compute_items(conn, vlm_items: list[dict]) -> dict:
                       "matched": matched, "rough": not matched, "state": state,
                       **({key: estimated[key] for key in ("category", "rough_match_food_id", "rough_match_name", "per100")} if estimated else {})})
     kcal_food = sum(item["kcal"] for item in items)
-    uncertain = any(item["confidence"] < 0.5 or not item["matched"] for item in items)
     items = derive_oil(conn, items, "auto")
     total = sum(item["kcal"] for item in items)
-    has_rough = any(item.get("rough", False) for item in items)
+    low, high = kcal_bounds(total, items)
     return {"items": items, "kcal_food": kcal_food, "kcal_total": total,
-            "kcal_low": total * 0.7 if has_rough else round5(total * 0.85 * (0.9 if uncertain else 1)),
-            "kcal_high": total * 1.35 if has_rough else round5(total * 1.15 * (1.1 if uncertain else 1)),
+            "kcal_low": low, "kcal_high": high,
             **{key: round(sum(item[key] for item in items), 1) for key in ("protein", "fat", "carb")}}
