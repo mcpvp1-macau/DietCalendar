@@ -5,5 +5,22 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.hermes/tools/ffmpeg-9.0.1-darwin-arm64:$PATH"
-exec "${WHISPER_PYTHON:-$HOME/.hermes/installs/995e526bebda24d3/environments/3fb9385fb8e44172a28629e6f5275288/venv/bin/python}" \
-  -m uvicorn tools.local-whisper-server:app --host 127.0.0.1 --port 8791
+
+# 自动挑选一个装了 faster-whisper 的 Python 环境（Hermes 每次重装都会换路径，
+# 写死会指向已被删除的 venv，导致 /health 和 /transcribe 全 500）。
+pick_python() {
+  if [ -n "${WHISPER_PYTHON:-}" ] && [ -x "$WHISPER_PYTHON" ]; then
+    echo "$WHISPER_PYTHON"; return 0
+  fi
+  for py in "$HOME"/.hermes/installs/*/environments/*/venv/bin/python; do
+    [ -x "$py" ] || continue
+    if "$py" -c 'import faster_whisper, fastapi, uvicorn' >/dev/null 2>&1; then
+      echo "$py"; return 0
+    fi
+  done
+  return 1
+}
+
+PY="$(pick_python)" || { echo "找不到装了 faster-whisper 的 Python 环境" >&2; exit 1; }
+echo "[local-whisper] 使用解释器: $PY"
+exec "$PY" -m uvicorn tools.local-whisper-server:app --host 127.0.0.1 --port 8791
