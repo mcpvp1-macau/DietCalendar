@@ -166,3 +166,10 @@ html,body{overflow-x:clip}
 
 .notice.result-bar{z-index:20;gap:10px;padding:12px 14px;background:var(--surface);color:var(--fg)}
 .notice-text{flex:1;min-width:0}.notice-action{color:var(--accent)!important;white-space:nowrap}.notice.result-bar .result-close{min-width:40px}
+/* 日期/时间输入（修改用餐时间弹层）：两列网格下 iOS 的 date/time 控件宽度会溢出，改成整行单列 */
+.sheet .form-grid input[type="date"],
+.sheet .form-grid input[type="time"]{-webkit-appearance:none;appearance:none;display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;margin:0;padding:0 12px;text-align:left}
+.sheet .form-grid input[type="date"]::-webkit-date-and-time-value,
+.sheet .form-grid input[type="time"]::-webkit-date-and-time-value{text-align:left}
+#meal-time-form{grid-template-columns:1fr}
+#meal-time-form .field, #meal-time-form .wide{grid-column:1/-1}
