@@ -1,6 +1,6 @@
 # Issue tracker: Local Markdown
 
-Issues and specs for this repo live as markdown files in `.scratch/`. There is no remote tracker: this repo has no `git remote`, is a single-user project, and tickets are read by the agent and the user only.
+The maintainer and agent keep their working tickets and specs as local Markdown files in `.scratch/`.
 
 ## Conventions
 

@@ -13,7 +13,7 @@ from app.config import settings
 def test_backup_restore_and_validation(tmp_path, monkeypatch):
     monkeypatch.setattr(db, 'DB_PATH', tmp_path / 'dietcal.db')
     monkeypatch.setattr(settings, 'passcode', '2580')
-    monkeypatch.setenv('APP_SECRET', 'test-secret-key')
+    monkeypatch.setattr(settings, 'app_secret', 'test-secret-key')
     db.init_db()
     conn = db.connect()
     with conn:

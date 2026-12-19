@@ -11,6 +11,7 @@ from app.main import app
 @pytest.fixture()
 def client(monkeypatch):
     monkeypatch.setattr(settings, "app_secret", "test-app-secret")
+    # 2580 是测试用夹具值，非真实口令。
     monkeypatch.setattr(settings, "passcode", "2580")
     clear_failures("testclient")
     with TestClient(app) as test_client:

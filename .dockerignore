@@ -1,6 +1,13 @@
 .git
+.env
+.env.*
+.scratch
 data
+photos
 backups
+*.db
+*.db-*
+*.db.*
 .venv
 __pycache__
 tests
