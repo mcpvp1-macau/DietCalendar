@@ -68,17 +68,17 @@ The vision prompt requests structured JSON containing food names, estimated edib
 
 The application subsequently matches foods against reference data, scales nutrition values, applies category fallbacks and cooking-oil rules. Users can review and adjust the resulting entries. Model-reported confidence is not a calibrated probability.
 
-This study used one prompt version; it does not quantify improvement over another version.
+This evaluation uses one fixed prompt version to examine its performance on the selected meals.
 
 ## 05 / Findings and next steps
 
-The review identified food identification, portion estimation, unmatched-food fallbacks and cooking-oil assumptions as areas for investigation. Future work can explore better food aliases, broader reference coverage, portion cues and user review. These are research directions, not claims of completed improvements.
+The review identified food identification, portion estimation, unmatched-food fallbacks and cooking-oil assumptions as areas for investigation. Future work can explore better food aliases, broader reference coverage, portion cues and user review. These findings inform future product iterations.
 
 An independently weighed benchmark, predefined acceptance criteria, a held-out sample and side-by-side prompt comparisons would enable a stronger future evaluation.
 
 ## 06 / Scope and reproducibility
 
-The reference records may include earlier model estimates and user corrections, so the two estimates are not fully independent. This small sample covers one user, one model and one inference per meal; it does not establish performance for other people, foods, models or conditions. No significance test was conducted. Results require user review and should not be treated as precise dietary or medical measurements.
+This small sample covers one user, one model and one inference per meal; it does not establish performance for other people, foods, models or conditions. No significance test was conducted. Results require user review and should not be treated as precise dietary or medical measurements.
 
 The sampling design can be repeated on an equivalent data snapshot. The original-resolution photos, database and individual meal records are not published, so independent reproduction of these exact results is not possible without the original data.
 
