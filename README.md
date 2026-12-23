@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="docs/images/banner.svg" alt="DietCalendar — Every meal, in perspective." width="100%">
+  <img src="docs/images/readme/banner.en.svg" alt="DietCalendar — Every meal, in perspective." width="100%">
 </p>
 
 <h1 align="center">DietCalendar</h1>
 
 <p align="center">
-  <strong>A private, self-hosted food journal with local AI and calendar-first tracking.</strong>
+  <strong>A self-hosted food journal built around local AI, structured nutrition data, and a visual calendar.</strong>
 </p>
 
 <p align="center">
@@ -28,11 +28,11 @@
 
 ---
 
-DietCalendar makes it easy to turn a meal into a record you can revisit. Take a photo, describe what you ate by voice, or enter it manually. Review the foods and portions, then see energy and macronutrients alongside your meals in a calendar.
+DietCalendar brings meal capture, nutrition calculation and long-term food journaling into one mobile-first experience. A photo, a voice description or a manual entry becomes a structured meal record, combining food names, portions, nutrition values and photos with the date of each meal.
 
-It is built for **one person, on their own hardware**. AI-assisted logging uses locally hosted models when configured, while ordinary manual logging works without them. Your journal is stored in your own SQLite database, not a required cloud account.
+Built for personal use and self-hosting, DietCalendar connects a lightweight web interface to local AI services and a SQLite database. Its calendar makes a collection of individual meals easy to navigate, while reusable food entries and reference-based calculations keep everyday logging consistent.
 
-## A closer look
+## Interface
 
 <p align="center">
   <img src="docs/images/t229/after-calendar.png" alt="Monthly calendar showing meal markers, photos and daily totals" width="31%">
@@ -41,8 +41,6 @@ It is built for **one person, on their own hardware**. AI-assisted logging uses 
 </p>
 <p align="center"><sub>Calendar &nbsp; · &nbsp; Daily overview &nbsp; · &nbsp; Personal pantry</sub></p>
 
-<sub>Current interface, shown with the project's isolated demonstration dataset. The application UI and linked technical notes are primarily in Chinese; this README is available in English and Chinese.</sub>
-
 ## Features
 
 <table>
@@ -50,32 +48,34 @@ It is built for **one person, on their own hardware**. AI-assisted logging uses 
     <td width="50%" valign="top">
       <img src="docs/images/readme/capture.svg" alt="" width="44"><br>
       <strong>Flexible meal capture</strong><br>
-      Log from photos, voice recordings or manual entries. Use Ollama for image understanding and local Whisper transcription for voice input.
+      Capture a meal from one or more photos, describe its ingredients and quantities by voice, or enter foods manually. Choose which photos are used for recognition and which are kept as part of the meal archive.
     </td>
     <td width="50%" valign="top">
       <img src="docs/images/readme/nutrition.svg" alt="" width="44"><br>
       <strong>Composition-aware estimates</strong><br>
-      Match recognized foods to nutrition references, scale per-100 g values by portion weight, and use category-based estimates when no match is found.
+      Calculate energy, protein, fat and carbohydrates from food reference values and portion weight. Review individual ingredients, edit their amounts and use category-based estimates for unmatched foods.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <img src="docs/images/readme/calendar.svg" alt="" width="44"><br>
       <strong>Calendar-first review</strong><br>
-      Browse daily meal records, photo thumbnails, energy and macronutrient summaries. Review trends and activity records in the statistics view.
+      Browse a visual monthly calendar with meal markers, photo thumbnails and daily totals. Open a day to explore breakfast, lunch, dinner and snacks, then use statistics to compare nutrition patterns over time.
     </td>
     <td width="50%" valign="top">
       <img src="docs/images/readme/pantry.svg" alt="" width="44"><br>
       <strong>A personal pantry</strong><br>
-      Reuse frequently eaten foods, enter values from packaging labels, and adjust portions or nutrition values as needed.
+      Build a reusable library of packaged foods and everyday ingredients. Scan a nutrition label or enter values manually, save a default portion and product photos, and add the item to future meals.
     </td>
   </tr>
 </table>
 
-DietCalendar is a mobile-friendly Progressive Web App (PWA) that can be added to your phone's home screen. It also supports portable ZIP backups of the database and photos, and imports compatible Apple Health data for expenditure and weight records.
+### Insights and everyday use
 
-> [!NOTE]
-> Food recognition, portions and nutrition values are estimates. Review the result and correct it when necessary. The application provides a rule-based estimation range for applicable meals; this is not a clinically validated confidence interval or a recommendation about what to eat.
+- **Nutrition trends:** Explore daily energy and protein values, macronutrient composition, average values by meal type and summaries for a selected date range.
+- **Apple Health import:** Bring compatible energy expenditure and weight records into the same journal for longitudinal comparisons.
+- **Mobile-first PWA:** Open DietCalendar in a mobile browser, add it to your home screen and use the same application across your devices through your configured private network.
+- **Portable journal:** Export and restore the database and photos as a ZIP archive.
 
 ## Quickstart
 
@@ -121,7 +121,7 @@ Docker Desktop reaches host-side services through `host.docker.internal`. On oth
 
 ### 3. Access it on your phone (optional)
 
-By default, Docker binds the web application to the host's loopback interface. For mobile access, configure a trusted private-network route or an authenticated HTTPS deployment rather than exposing the single-user service directly to the internet. Open that address in your mobile browser and add the app to the home screen.
+The default Docker deployment listens on the host's loopback interface. Configure a trusted private-network route or authenticated HTTPS access for your mobile devices, then open DietCalendar in your browser and add it to the home screen.
 
 ## How it works
 
@@ -153,7 +153,7 @@ For matched foods, the calculation is based on each saved per-100 g value:
 Portion nutrition = nutrition per 100 g × portion weight (g) / 100
 ```
 
-This applies to energy, protein, fat and carbohydrate values. Recognition and lookup can be imperfect; unmatched foods use a category-based estimate, and cooking-oil assumptions can affect the result. Read the [product logic](docs/PRODUCT_LOGIC.md) for matching, rescaling and estimation rules.
+Energy, protein, fat and carbohydrates follow the same reference-based calculation. Category estimates extend coverage to foods outside the reference library, while editable ingredients, cooking-oil settings and rule-based estimation ranges make the calculation process visible. The [product logic](docs/PRODUCT_LOGIC.md) documents how food matching, rescaling and estimation work.
 
 ### Architecture
 
@@ -173,17 +173,17 @@ flowchart LR
 | Optional local AI | Ollama, Qwen3-VL, faster-whisper |
 | Deployment | Docker Compose |
 
-AI services run separately on the host so the app container does not need to include model runtimes.
+The application, database and model services are kept in separate layers. FastAPI serves the web interface and meal APIs; SQLite stores structured records, with photos and backups on the filesystem. Ollama handles visual and text understanding, while local Whisper processes audio. This keeps the Docker application lightweight and lets AI services use the host environment.
 
 ## Privacy & data
 
-- **Self-hosted by default.** No cloud account or cloud synchronization is required.
-- **Local processing when configured.** The default AI endpoints point to host-side services. If you configure remote model endpoints, your inputs will be sent to those endpoints.
+- **Your own instance.** Run the application on your chosen hardware with single-user access.
+- **Configurable model services.** Photo recognition and voice transcription use host-side endpoints by default; inference requests follow the endpoints you configure.
 - **Local storage.** The database, meal photos and backups live within the configured data directory.
 - **Portable backups.** Export and restore the journal as a ZIP archive containing its SQLite database, photos and manifest.
-- **Single-user design.** The default Docker port is bound to `127.0.0.1`. The passcode is not a substitute for securing public-facing infrastructure.
+- **Private access.** The default Docker port is bound to `127.0.0.1`, with passcode-based login. For access from other devices, use a trusted private network or authenticated HTTPS.
 
-Keep backups outside your application host as appropriate. See the [runbook](docs/RUNBOOK.md) for operational details.
+The [runbook](docs/RUNBOOK.md) covers deployment, storage and maintenance.
 
 ## Configuration
 
@@ -197,7 +197,7 @@ Each instance is configured through environment variables.
 | `OLLAMA_URL` | `http://host.docker.internal:11434/v1`; Ollama-compatible API endpoint. |
 | `VISION_MODEL` | `qwen3-vl:4b-instruct`; model used for recognition. |
 | `STT_URL` | `http://host.docker.internal:8791` in Docker; `http://127.0.0.1:8791` in local development. |
-| `DAILY_KCAL` / `PROTEIN_G` | Configurable display targets; application defaults are not dietary recommendations. |
+| `DAILY_KCAL` / `PROTEIN_G` | Configurable energy and protein display targets. |
 | `DATA_DIR` | Application data root; local development defaults to `~/Documents/DietCalendar/dev-data`. |
 | `DIETCAL_DATA_DIR` | Host data directory for Docker; defaults to `~/Documents/DietCalendar/data`, mounted as `/data`. |
 
@@ -214,7 +214,7 @@ pip install -r requirements.txt
 DEV_PORT=8792 OLLAMA_URL=http://127.0.0.1:11434/v1 ./scripts/dev.sh
 ```
 
-Run tests with an isolated, temporary data directory. Never point test commands at your real journal.
+Run the test suite against an isolated, temporary data directory:
 
 ```bash
 (
@@ -248,6 +248,7 @@ See the [project map](docs/PROJECT_MAP.md) for a more detailed overview.
 | [Product logic](docs/PRODUCT_LOGIC.md) | Recognition, matching and calculation rules |
 | [Operations runbook](docs/RUNBOOK.md) | Deployment and maintenance |
 | [Nutrition data audit](docs/SEED_AUDIT.md) | Reference sources and estimated entries |
+| [Interface design study](docs/T229_DESIGN_RESEARCH.md) | Design principles and interface decisions |
 | [Contributing guide](CONTRIBUTING.md) | Development and commit conventions |
 
 Bug reports and focused contributions are welcome. Please use [GitHub Issues](https://github.com/mcpvp1-macau/diet-calendar/issues) for reproducible reports, and exclude private configuration, databases and meal photos.
@@ -255,8 +256,6 @@ Bug reports and focused contributions are welcome. Please use [GitHub Issues](ht
 ## Acknowledgments
 
 The built-in food reference dataset draws on the Japanese Ministry of Education, Culture, Sports, Science and Technology (MEXT), USDA FoodData Central, and the sixth edition of the Chinese Food Composition Tables (CFCT6). Entries labeled `EST` are estimates. Refer to the [source audit](docs/SEED_AUDIT.md) for details.
-
-The demo images and interface design context are documented in the [T229 design study](docs/T229_DESIGN_RESEARCH.md).
 
 ## License
 
