@@ -4,7 +4,7 @@
 
 ### A local vision pipeline, assessed with real meals
 
-This exploratory evaluation replays DietCalendar's photo recognition and nutrition calculation pipeline on meals from a personal journal. It examines agreement with existing records and identifies opportunities for future improvements.
+DietCalendar's photo recognition and structured prompt have been assessed against real meals and can support everyday logging with user review. This exploratory evaluation replays the recognition and nutrition pipeline to examine agreement with existing records and guide future improvements.
 
 <p align="center"><img src="images/vision-overview-en.svg" alt="Evaluation overview" width="100%"></p>
 
@@ -24,6 +24,12 @@ This exploratory evaluation replays DietCalendar's photo recognition and nutriti
 | Input and processing | First recognition photo per meal; application prompt and nutrition pipeline |
 
 The evaluated prompt's SHA-256 prefix was `72c6830b5b2a`. The [vision source](../app/services/vision.py) shows the current prompt and response parser; later versions may differ.
+
+### The meals behind the evaluation
+
+<p align="center"><img src="images/vision-meals-thumbnail.png" alt="Low-resolution contact sheet of 29 evaluated meals" width="308"></p>
+
+<sub>29 deliberately tiny, low-resolution images from the returned results. One additional sampled meal failed recognition and is not pictured. Individual images and meal records are not published.</sub>
 
 ## 02 / Evaluation workflow
 
@@ -78,7 +84,7 @@ An independently weighed benchmark, predefined acceptance criteria, a held-out s
 
 The reference records may include earlier model estimates and user corrections, so the two estimates are not fully independent. This small sample covers one user, one model and one inference per meal; it does not establish performance for other people, foods, models or conditions. No significance test was conducted. Results require user review and should not be treated as precise dietary or medical measurements.
 
-The sampling design can be repeated on an equivalent data snapshot. Personal photos, the database and individual meal records are not published, so independent reproduction of these exact results is not possible without the original data.
+The sampling design can be repeated on an equivalent data snapshot. The original-resolution photos, database and individual meal records are not published, so independent reproduction of these exact results is not possible without the original data.
 
 ---
 
