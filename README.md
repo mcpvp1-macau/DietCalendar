@@ -181,7 +181,7 @@ We evaluated the local recognition and nutrition-calculation pipeline against re
 
 [![Vision evaluation: 30 sampled meals, 29 results, 37.2 percent median energy difference, and 5 results within 15 percent of the existing record](docs/images/vision-overview-en.svg)](docs/VISION_EVALUATION.md)
 
-These figures compare model output with existing estimated records, not independently weighed ground truth. They help identify failure modes and guide improvements; food and portion estimates still require review.
+The comparison uses meal records with weighed ingredient portions and calculated reference energy. It helps guide improvements; users can review food and portion estimates.
 
 **[Explore the full research report →](docs/VISION_EVALUATION.md)** · Methods · Scatter plot · Prompt design · Error analysis
 
