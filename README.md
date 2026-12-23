@@ -179,11 +179,11 @@ The application, database and model services are kept in separate layers. FastAP
 
 We evaluated the local recognition and nutrition-calculation pipeline against real meals from a personal journal. The prompt requests structured food and portion estimates; nutrition calculations are handled separately, and results can be reviewed by the user.
 
-[![Vision evaluation: 30 sampled meals, 29 results, 37.2 percent median energy difference, and 5 results within 15 percent of the existing record](docs/images/vision-overview.svg)](docs/VISION_EVALUATION.zh-CN.md)
+[![Vision evaluation: 30 sampled meals, 29 results, 37.2 percent median energy difference, and 5 results within 15 percent of the existing record](docs/images/vision-overview-en.svg)](docs/VISION_EVALUATION.md)
 
 These figures compare model output with existing estimated records, not independently weighed ground truth. They help identify failure modes and guide improvements; food and portion estimates still require review.
 
-**[Explore the full research report →](docs/VISION_EVALUATION.zh-CN.md)** (Chinese) · Methods · Scatter plot · Prompt design · Error analysis
+**[Explore the full research report →](docs/VISION_EVALUATION.md)** · Methods · Scatter plot · Prompt design · Error analysis
 
 ## Privacy & data
 
