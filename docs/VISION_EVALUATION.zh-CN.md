@@ -7,7 +7,7 @@
 这是一项基于个人实际饮食记录的探索性评测。研究重新运行产品的拍照识别与营养换算流程，比较模型输出与既有记录，分析差异从哪里产生，并为后续优化提供依据。
 
 <p align="center">
-  <img src="images/vision-overview.svg" alt="30 餐抽样，29 餐返回结果，热量差异中位数为 37.2%，5 餐处于记录值正负 15% 内" width="100%">
+  <img src="images/vision-overview-zh-CN.svg" alt="30 餐抽样，29 餐返回结果，热量差异中位数为 37.2%，5 餐处于记录值正负 15% 内" width="100%">
 </p>
 
 > **研究结论的边界：** 既有记录本身也是估计，并非经过独立称重的真实值。这项研究衡量的是两次估计的一致程度，不能证明绝对准确率、统计显著可用性或某版提示词优于另一版。
@@ -40,7 +40,7 @@
 ## 03 / 核心结果
 
 <p align="center">
-  <img src="images/vision-scatter.svg" alt="29 餐记录热量与模型估计热量的散点图；直线表示相同，阴影表示记录值正负 15% 范围" width="100%">
+  <img src="images/vision-scatter-zh-CN.svg" alt="29 餐记录热量与模型估计热量的散点图；直线表示相同，阴影表示记录值正负 15% 范围" width="100%">
 </p>
 
 每个点代表一餐。横轴是既有记录的估计热量，纵轴是模型重新识别后的估计热量。实线表示两者相等；阴影表示落在记录值的 ±15% 范围内。
@@ -101,4 +101,4 @@
 
 ---
 
-<p align="center"><a href="../README.zh-CN.md">返回项目首页</a> · <a href="../README.md">English README</a></p>
+<p align="center"><a href="../README.zh-CN.md">返回项目首页</a> · <a href="VISION_EVALUATION.md">English</a></p>
