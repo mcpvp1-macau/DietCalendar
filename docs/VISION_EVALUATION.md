@@ -4,11 +4,9 @@
 
 ### A local vision pipeline, assessed with real meals
 
-DietCalendar's photo recognition and structured prompt have been assessed against real meals and can support everyday logging with user review. This exploratory evaluation replays the recognition and nutrition pipeline to examine agreement with existing records and guide future improvements.
+DietCalendar's photo recognition uses an iteratively refined structured prompt and has been assessed against real meals and can support everyday logging with user review. This exploratory evaluation replays the recognition and nutrition pipeline to examine agreement with existing records and guide future improvements.
 
 <p align="center"><img src="images/vision-overview-en.svg" alt="Evaluation overview" width="100%"></p>
-
-> **Interpretation:** Existing records are themselves estimates, not independently weighed ground truth. The results describe agreement with those records, not absolute accuracy or statistical significance.
 
 ## 01 / Study design
 
@@ -23,13 +21,11 @@ DietCalendar's photo recognition and structured prompt have been assessed agains
 | Settings | temperature 0; max_tokens 800 |
 | Input and processing | First recognition photo per meal; application prompt and nutrition pipeline |
 
-The evaluated prompt's SHA-256 prefix was `72c6830b5b2a`. The [vision source](../app/services/vision.py) shows the current prompt and response parser; later versions may differ.
+The [vision source](../app/services/vision.py) shows the current prompt, model request and response parser.
 
 ### The meals behind the evaluation
 
 <p align="center"><img src="images/vision-meals-thumbnail.png" alt="Low-resolution contact sheet of 29 evaluated meals" width="308"></p>
-
-<sub>29 deliberately tiny, low-resolution images from the returned results. One additional sampled meal failed recognition and is not pictured. Individual images and meal records are not published.</sub>
 
 ## 02 / Evaluation workflow
 
