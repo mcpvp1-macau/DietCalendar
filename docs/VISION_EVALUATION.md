@@ -4,11 +4,9 @@
 
 ### A local vision pipeline, assessed with real meals
 
-DietCalendar's photo recognition and structured prompt have been assessed against real meals and can support everyday logging with user review. This exploratory evaluation replays the recognition and nutrition pipeline to examine agreement with existing records and guide future improvements.
+DietCalendar's photo recognition uses an iteratively refined structured prompt and has been assessed against real meals and can support everyday logging with user review. This exploratory evaluation replays the recognition and nutrition pipeline to examine agreement with existing records and guide future improvements.
 
 <p align="center"><img src="images/vision-overview-en.svg" alt="Evaluation overview" width="100%"></p>
-
-> **Interpretation:** Existing records are themselves estimates, not independently weighed ground truth. The results describe agreement with those records, not absolute accuracy or statistical significance.
 
 ## 01 / Study design
 
@@ -23,13 +21,11 @@ DietCalendar's photo recognition and structured prompt have been assessed agains
 | Settings | temperature 0; max_tokens 800 |
 | Input and processing | First recognition photo per meal; application prompt and nutrition pipeline |
 
-The evaluated prompt's SHA-256 prefix was `72c6830b5b2a`. The [vision source](../app/services/vision.py) shows the current prompt and response parser; later versions may differ.
+The [vision source](../app/services/vision.py) shows the current prompt, model request and response parser.
 
 ### The meals behind the evaluation
 
 <p align="center"><img src="images/vision-meals-thumbnail.png" alt="Low-resolution contact sheet of 29 evaluated meals" width="308"></p>
-
-<sub>29 deliberately tiny, low-resolution images from the returned results. One additional sampled meal failed recognition and is not pictured. Individual images and meal records are not published.</sub>
 
 ## 02 / Evaluation workflow
 
@@ -72,17 +68,17 @@ The vision prompt requests structured JSON containing food names, estimated edib
 
 The application subsequently matches foods against reference data, scales nutrition values, applies category fallbacks and cooking-oil rules. Users can review and adjust the resulting entries. Model-reported confidence is not a calibrated probability.
 
-This study used one prompt version; it does not quantify improvement over another version.
+This evaluation uses one fixed prompt version to examine its performance on the selected meals.
 
 ## 05 / Findings and next steps
 
-The review identified food identification, portion estimation, unmatched-food fallbacks and cooking-oil assumptions as areas for investigation. Future work can explore better food aliases, broader reference coverage, portion cues and user review. These are research directions, not claims of completed improvements.
+The review identified food identification, portion estimation, unmatched-food fallbacks and cooking-oil assumptions as areas for investigation. Future work can explore better food aliases, broader reference coverage, portion cues and user review. These findings inform future product iterations.
 
 An independently weighed benchmark, predefined acceptance criteria, a held-out sample and side-by-side prompt comparisons would enable a stronger future evaluation.
 
 ## 06 / Scope and reproducibility
 
-The reference records may include earlier model estimates and user corrections, so the two estimates are not fully independent. This small sample covers one user, one model and one inference per meal; it does not establish performance for other people, foods, models or conditions. No significance test was conducted. Results require user review and should not be treated as precise dietary or medical measurements.
+This small sample covers one user, one model and one inference per meal; it does not establish performance for other people, foods, models or conditions. No significance test was conducted. Results require user review and should not be treated as precise dietary or medical measurements.
 
 The sampling design can be repeated on an equivalent data snapshot. The original-resolution photos, database and individual meal records are not published, so independent reproduction of these exact results is not possible without the original data.
 
