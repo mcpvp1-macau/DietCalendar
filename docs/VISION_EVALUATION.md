@@ -4,13 +4,13 @@
 
 ### Grounded in real meals, designed for everyday use
 
-DietCalendar combines local vision recognition, a structured prompt and reference-based nutrition calculations to support everyday meal logging. This study replays the full pipeline on real meals to examine its performance and guide future improvements to food recognition, portion estimation and the product experience. Users can review foods and portions before relying on the estimates.
+DietCalendar combines local vision recognition, a structured prompt and reference-based nutrition calculations to support everyday meal logging. This study replays the full pipeline on real meals to examine its performance and guide future improvements to food recognition, portion estimation and the product experience. The statistical evaluation against weighed portion records provides quantitative context for everyday use; users can review foods and portions before relying on the estimates.
 
 <p align="center"><img src="images/vision-overview-en.svg" alt="Evaluation overview" width="100%"></p>
 
 ## 01 / Research purpose and design
 
-The study explores how photo recognition can support everyday logging and uses real-meal evaluation to identify directions for continued improvement. Model estimates are compared with existing records.
+The study explores how photo recognition can support everyday logging and uses real-meal evaluation to identify directions for continued improvement. According to the record keeper, reference ingredient portions were carefully weighed; reference energy was calculated from the ingredient records and nutrition data. Model estimates are compared with these records.
 
 | Item | Method |
 | --- | --- |
@@ -55,6 +55,17 @@ Each point represents one meal. The line marks equality with the recorded estima
 | Median absolute relative weight difference | 29.7% |
 | Meals with at least one category-based estimate | 14 / 29 (48.3%) |
 
+### Statistical analysis and uncertainty
+
+| Measure | Estimate | Method |
+| --- | --- | --- |
+| Median absolute relative energy difference | 37.2%; 95% bootstrap interval 30.8%–53.0% | 20,000 meal-level resamples of the 29 returned results, percentile method, seed 20261224 |
+| Energy within ±15% of the reference | 5/29 (17.2%); 95% Wilson interval 7.6%–34.5% | Binomial Wilson interval among 29 returned results |
+
+These intervals are exploratory descriptions of the returned sample. The meals came from one user and were stratified by energy rather than sampled in population proportions; the intervals should not be treated as representative population confidence intervals. No usability threshold was specified in advance and no equivalence test was performed, so statistical significance of usability cannot be established from these results. Weighed portions strengthen the weight comparison, while reference energy remains an estimate calculated using nutrition data.
+
+### Results by recorded energy
+
 | Recorded energy | Returned results | Median difference | Mean difference |
 | --- | ---: | ---: | ---: |
 | Under 300 kcal | 8 | 38.1% | 58.1% |
@@ -76,7 +87,7 @@ This evaluation uses one fixed prompt version to examine its performance on the 
 
 The review identified food identification, portion estimation, unmatched-food fallbacks and cooking-oil assumptions as areas for investigation. Future work can explore better food aliases, broader reference coverage, portion cues and user review. These findings inform future product iterations.
 
-An independently weighed benchmark, predefined acceptance criteria, a held-out sample and side-by-side prompt comparisons would enable a stronger future evaluation.
+A larger weighed sample across more usage conditions, predefined acceptance criteria, a held-out sample and side-by-side prompt comparisons would strengthen future evaluation.
 
 ## 06 / Scope and reproducibility
 
