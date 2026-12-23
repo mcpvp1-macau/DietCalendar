@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="420" viewBox="0 0 1280 420" role="img" aria-labelledby="title desc">
+  <title id="title">DietCalendar</title>
+  <desc id="desc">DietCalendar 饮食日历：日历与餐碗主题插图。</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#111c30"/><stop offset="1" stop-color="#182d4c"/>
+    </linearGradient>
+    <radialGradient id="light" cx="77%" cy="44%" r="56%">
+      <stop stop-color="#355f9a" stop-opacity=".48"/><stop offset="1" stop-color="#15253d" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#b6d1ff"/><stop offset="1" stop-color="#7ca6ff"/>
+    </linearGradient>
+    <linearGradient id="sheet" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#f3f7ff"/><stop offset="1" stop-color="#d9e7ff"/>
+    </linearGradient>
+    <clipPath id="edge"><rect width="1280" height="420" rx="28"/></clipPath>
+    <g id="day"><rect width="32" height="29" rx="7" fill="#d6e4fb"/></g>
+    <g id="week"><use href="#day"/><use href="#day" x="42"/><use href="#day" x="84"/><use href="#day" x="126"/><use href="#day" x="168"/><use href="#day" x="210"/><use href="#day" x="252"/></g>
+    <g id="bowl" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 29h44M17 29c2 14 9 21 19 21s17-7 19-21" stroke="currentColor" stroke-width="3.5"/>
+      <path d="M27 21c-3-4-3-8 0-12m10 12c-3-4-3-8 0-12m10 12c-3-4-3-8 0-12" stroke="currentColor" stroke-width="3"/>
+    </g>
+  </defs>
+  <g clip-path="url(#edge)">
+    <rect width="1280" height="420" fill="url(#bg)"/>
+    <rect width="1280" height="420" fill="url(#light)"/>
+    <g fill="none" stroke="#a9c9ff" stroke-opacity=".13">
+      <circle cx="1000" cy="209" r="180"/>
+      <circle cx="1000" cy="209" r="228"/>
+      <circle cx="1000" cy="209" r="276"/>
+      <path d="M686 209h624M1000-30v480" stroke-dasharray="3 8"/>
+    </g>
+    <!-- Original mark: a bowl enclosed in a calendar tile. -->
+    <g transform="translate(76 66)">
+      <rect width="78" height="78" rx="22" fill="url(#tile)"/>
+      <rect x="14" y="18" width="50" height="46" rx="12" fill="none" stroke="#132c53" stroke-width="2.6"/>
+      <path d="M27 12v12m24-12v12M14 30h50" fill="none" stroke="#132c53" stroke-width="3" stroke-linecap="round"/>
+      <path d="M25 42h28M27 42c2 8 6 13 12 13s10-5 12-13" fill="none" stroke="#132c53" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="52" cy="34" r="2.3" fill="#132c53"/>
+    </g>
+    <text x="73" y="241" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif" font-size="82" font-weight="700" letter-spacing="-4.3" fill="#f5f8ff">DietCalendar</text>
+    <path d="M77 274h72" stroke="#82aaff" stroke-width="3" stroke-linecap="round"/>
+    <text x="76" y="321" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Noto Sans CJK SC','Microsoft YaHei',sans-serif" font-size="28" font-weight="400" letter-spacing="1" fill="#bdcce5">把每一餐记进日历。</text>
+    <!-- Editorial illustration, not a product screenshot. -->
+    <g transform="translate(790 59) rotate(-7 181 151)">
+      <rect x="12" y="18" width="362" height="302" rx="28" fill="#060f20" opacity=".32"/>
+      <rect width="362" height="302" rx="28" fill="url(#sheet)" stroke="#fff" stroke-opacity=".77"/>
+      <path d="M0 68h362" stroke="#becde6"/>
+      <path d="M33 34h82" stroke="#19345b" stroke-width="9" stroke-linecap="round"/>
+      <path d="M33 49h50" stroke="#758aa9" stroke-width="4" stroke-linecap="round"/>
+      <path d="m303 31-7 7 7 7m18-14 7 7-7 7" fill="none" stroke="#536d92" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <g transform="translate(34 86)">
+        <g fill="#7b8da9">
+          <circle cx="16" r="2.6"/><circle cx="58" r="2.6"/><circle cx="100" r="2.6"/><circle cx="142" r="2.6"/><circle cx="184" r="2.6"/><circle cx="226" r="2.6"/><circle cx="268" r="2.6"/>
+        </g>
+        <g transform="translate(0 15)">
+          <use href="#week"/><use href="#week" y="39"/><use href="#week" y="78"/><use href="#week" y="117"/><use href="#week" y="156"/>
+          <rect x="126" y="78" width="32" height="29" rx="7" fill="#2455cc"/>
+          <g fill="#7593b4"><circle cx="58" cy="53" r="3.4"/><circle cx="100" cy="92" r="3.4"/><circle cx="226" cy="131" r="3.4"/><circle cx="268" cy="170" r="3.4"/></g>
+          <circle cx="142" cy="92" r="4" fill="#fff"/>
+          <g fill="#4f977c"><circle cx="100" cy="14" r="3.4"/><circle cx="184" cy="53" r="3.4"/><circle cx="58" cy="131" r="3.4"/></g>
+          <g fill="#d4a15f"><circle cx="226" cy="14" r="3.4"/><circle cx="184" cy="131" r="3.4"/></g>
+        </g>
+      </g>
+    </g>
+    <!-- Meal marker and macro composition, visual motifs only. -->
+    <g transform="translate(1136 283)">
+      <circle cx="3" cy="7" r="67" fill="#061321" opacity=".32"/>
+      <circle r="66" fill="#142742" stroke="#7a9acb" stroke-width="1"/>
+      <circle r="54" fill="none" stroke="#344968" stroke-width="5"/>
+      <circle r="54" fill="none" stroke="#9bbaff" stroke-width="5" stroke-dasharray="122 339" stroke-linecap="round" transform="rotate(-90)"/>
+      <circle r="54" fill="none" stroke="#91d3b8" stroke-width="5" stroke-dasharray="70 339" stroke-dashoffset="-135" stroke-linecap="round" transform="rotate(-90)"/>
+      <circle r="54" fill="none" stroke="#eac08d" stroke-width="5" stroke-dasharray="54 339" stroke-dashoffset="-218" stroke-linecap="round" transform="rotate(-90)"/>
+      <g transform="translate(-36 -34)" color="#edf4ff"><use href="#bowl"/></g>
+    </g>
+    <circle cx="1107" cy="34" r="4" fill="#91d3b8"/>
+    <circle cx="744" cy="344" r="4" fill="#eac08d"/>
+  </g>
+  <rect x=".5" y=".5" width="1279" height="419" rx="27.5" fill="none" stroke="#7695bd" stroke-opacity=".36"/>
+</svg>

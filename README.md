@@ -1,103 +1,211 @@
 <p align="center">
-  <img src="docs/images/banner.svg" alt="DietCalendar 饮食日历 · 把每一餐记进日历" width="100%">
+  <img src="docs/images/banner.svg" alt="DietCalendar — Every meal, in perspective." width="100%">
 </p>
 
-# 饮食日历 DietCalendar
-
-用照片、语音或手动输入记下每一餐，在日历里查看热量、蛋白质、脂肪和碳水。
-
-![MIT 许可证](https://img.shields.io/badge/license-MIT-2f855a)
-![Python 3.12](https://img.shields.io/badge/Python-3.12-3776ab)
-![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ed)
+<h1 align="center">DietCalendar</h1>
 
 <p align="center">
-  <img src="docs/images/home.png" alt="月历：每日热量、餐次圆点和照片缩略图" width="230">
-  <img src="docs/images/meal.png" alt="单日详情：能量构成、午餐和晚餐" width="230">
-  <img src="docs/images/pantry.png" alt="储藏库：常用食物及每百克营养" width="230">
+  <strong>A private, self-hosted food journal with local AI and calendar-first tracking.</strong>
 </p>
-<p align="center"><sub>月历 · 单日详情 · 储藏库｜演示数据</sub></p>
 
-## 它是什么
+<p align="center">
+  <a href="LICENSE"><img src="docs/images/readme/badge-license.svg" alt="MIT License" height="28"></a>
+  <img src="docs/images/readme/badge-python.svg" alt="Python 3.12" height="28">
+  <img src="docs/images/readme/badge-hosted.svg" alt="Self-hosted" height="28">
+</p>
 
-饮食日历是 mcpvp1-macau 开发的单用户、本地部署饮食记录工具。手机浏览器可将它添加到主屏幕，作为 PWA 使用。启用宿主机上的 Ollama 和 Whisper 后，可以用本地模型从照片或录音整理出食物和份量。
+<p align="center">
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-## 功能
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#privacy--data">Privacy</a> ·
+  <a href="docs/README.md">Documentation</a>
+</p>
 
-| 你可以 | 应用会 |
-| --- | --- |
-| 拍照或选图 | 用本地视觉模型估计食物和份量，匹配营养成分表后按每百克换算，未匹配的食物按类别粗估 |
-| 说出吃了什么 | 用本地 Whisper 转写录音，再由 Ollama 从文字中提取食物和克数 |
-| 手动记餐、保存常用食物 | 从食物库选取食物或手填营养值，也可把包装食品的营养标签录入储藏库 |
-| 翻阅日历、查看统计 | 按日查看餐次和营养汇总，在适用的餐次查看热量估计区间 |
+---
 
-## 架构
+DietCalendar makes it easy to turn a meal into a record you can revisit. Take a photo, describe what you ate by voice, or enter it manually. Review the foods and portions, then see energy and macronutrients alongside your meals in a calendar.
 
-```mermaid
-flowchart LR
-    Browser["手机浏览器 · PWA"] --> App["FastAPI + 静态前端"]
-    App --> Data["SQLite · 照片 · 备份"]
-    App --> Ollama["宿主机 Ollama · 图像与文本"]
-    App --> Whisper["宿主机 local-whisper · 语音转写"]
-```
+It is built for **one person, on their own hardware**. AI-assisted logging uses locally hosted models when configured, while ordinary manual logging works without them. Your journal is stored in your own SQLite database, not a required cloud account.
 
-## 5 分钟上手
+## A closer look
 
-### Docker Compose
+<p align="center">
+  <img src="docs/images/t229/after-calendar.png" alt="Monthly calendar showing meal markers, photos and daily totals" width="31%">
+  <img src="docs/images/t229/after-day.png" alt="Daily overview with meal entries and nutrition summaries" width="31%">
+  <img src="docs/images/t229/after-pantry.png" alt="Personal pantry with reusable food entries" width="31%">
+</p>
+<p align="center"><sub>Calendar &nbsp; · &nbsp; Daily overview &nbsp; · &nbsp; Personal pantry</sub></p>
 
-安装 Docker 和 Compose，在仓库根目录运行下面的命令。复制配置后，编辑 `.env`，填入 4–12 位数字的 `PASSCODE`，并将生成的随机值填入 `APP_SECRET`，再启动服务。
+<sub>Current interface, shown with the project's isolated demonstration dataset. The application UI and linked technical notes are primarily in Chinese; this README is available in English and Chinese.</sub>
+
+## Features
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/readme/capture.svg" alt="" width="44"><br>
+      <strong>Flexible meal capture</strong><br>
+      Log from photos, voice recordings or manual entries. Use Ollama for image understanding and local Whisper transcription for voice input.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/readme/nutrition.svg" alt="" width="44"><br>
+      <strong>Composition-aware estimates</strong><br>
+      Match recognized foods to nutrition references, scale per-100 g values by portion weight, and use category-based estimates when no match is found.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/readme/calendar.svg" alt="" width="44"><br>
+      <strong>Calendar-first review</strong><br>
+      Browse daily meal records, photo thumbnails, energy and macronutrient summaries. Review trends and activity records in the statistics view.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/readme/pantry.svg" alt="" width="44"><br>
+      <strong>A personal pantry</strong><br>
+      Reuse frequently eaten foods, enter values from packaging labels, and adjust portions or nutrition values as needed.
+    </td>
+  </tr>
+</table>
+
+DietCalendar is a mobile-friendly Progressive Web App (PWA) that can be added to your phone's home screen. It also supports portable ZIP backups of the database and photos, and imports compatible Apple Health data for expenditure and weight records.
+
+> [!NOTE]
+> Food recognition, portions and nutrition values are estimates. Review the result and correct it when necessary. The application provides a rule-based estimation range for applicable meals; this is not a clinically validated confidence interval or a recommendation about what to eat.
+
+## Quickstart
+
+### 1. Start the application
+
+You'll need Git, Docker with Compose, and OpenSSL (for generating a session-signing secret).
 
 ```bash
+git clone https://github.com/mcpvp1-macau/diet-calendar.git
+cd diet-calendar
 cp .env.example .env
 openssl rand -hex 32
-# 编辑并保存 .env 后运行
+```
+
+Edit `.env` before starting: set `PASSCODE` to a 4–12 digit login code and paste the newly generated random value into `APP_SECRET`. Keep both private.
+
+```bash
 docker compose up -d --build
 ```
 
-打开 **http://127.0.0.1:8790**，用设置的口令登录。手动记餐、日历和统计可直接使用。
+Open [http://127.0.0.1:8790](http://127.0.0.1:8790) and sign in with your passcode. Manual meal logging, the calendar and statistics are ready without an AI model.
+
+Check whether the service is responding:
 
 ```bash
 curl -fsS http://127.0.0.1:8790/healthz
 ```
 
-### 启用照片识别和语音录入
+### 2. Enable local AI (optional)
 
-- 在宿主机启动 Ollama，运行 `ollama pull qwen3-vl:4b-instruct` 下载默认模型。
-- 语音录入需要宿主机上的 FFmpeg、faster-whisper 和本地缓存的 `small` 模型。让 `WHISPER_PYTHON` 指向装有 faster-whisper、FastAPI、Uvicorn 和 python-multipart 的 Python 环境，然后运行 `./scripts/run-local-whisper.sh`。
-- Docker Desktop 通过 `host.docker.internal` 访问宿主机。其他环境可用下表的 `OLLAMA_URL` 和 `STT_URL` 指定容器可达的本地服务地址。
+| Capability | Host-side service | Setup |
+| --- | --- | --- |
+| Photo recognition and text parsing | [Ollama](https://ollama.com/) | Start Ollama and run `ollama pull qwen3-vl:4b-instruct`. |
+| Voice transcription | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | Install FFmpeg, cache the `small` model, and configure the local Whisper service below. |
 
-## 配置
+For voice input, set `WHISPER_PYTHON` to the Python executable in an environment containing `faster-whisper`, `fastapi`, `uvicorn` and `python-multipart`. Run the host-side transcription server from the repository root:
 
-| 变量 | 默认值或用途 |
-| --- | --- |
-| `PASSCODE` | 必填，4–12 位数字，单用户登录口令 |
-| `APP_SECRET` | 必填，会话签名密钥，使用随机生成的值 |
-| `TZ` | `Asia/Shanghai`，决定日历与统计日期 |
-| `OLLAMA_URL` | `http://host.docker.internal:11434/v1`，Ollama API 地址 |
-| `VISION_MODEL` | `qwen3-vl:4b-instruct`，Ollama 模型名 |
-| `DAILY_KCAL` | `2100`，默认每日热量目标（千卡） |
-| `PROTEIN_G` | `130`，默认每日蛋白质目标（克） |
-| `DATA_DIR` | 应用进程的数据根目录。本地开发可在启动前导出，脚本默认用 `~/Documents/DietCalendar/dev-data` |
-| `DIETCAL_DATA_DIR` | Docker 数据卷的宿主机目录，默认 `~/Documents/DietCalendar/data`，挂载到容器的 `/data` |
-| `STT_URL` | Whisper 服务地址。Docker 默认 `http://host.docker.internal:8791`，本地开发默认 `http://127.0.0.1:8791` |
-
-## 数据与隐私
-
-默认部署的数据库、照片和备份都保存在本机，无云端账户或同步。照片保存在 `data/photos/`，与 `data/dietcal.db` 同属数据目录，位置随数据卷设置而变。照片识别和语音转写默认由宿主机服务处理。应用供单人使用，默认仅监听本机回环地址。
-
-## 目录结构
-
-```text
-app/        FastAPI、SQLite 初始化和静态 PWA
-assets/     标志的源文件
-docs/       产品逻辑、设计决策和营养数据来源审计
-scripts/    开发启动和维护脚本
-tests/      pytest 测试
-tools/      宿主机语音服务
+```bash
+./scripts/run-local-whisper.sh
 ```
 
-## 开发与测试
+Docker Desktop reaches host-side services through `host.docker.internal`. On other container environments, set `OLLAMA_URL` and `STT_URL` to local service addresses reachable from the container. Model downloads may require internet access and adequate disk space.
 
-本地开发需要 Python 3.12 和已填好的 `.env`。下例使用 8792 端口，可与默认的 Docker 实例并行运行。
+### 3. Access it on your phone (optional)
+
+By default, Docker binds the web application to the host's loopback interface. For mobile access, configure a trusted private-network route or an authenticated HTTPS deployment rather than exposing the single-user service directly to the internet. Open that address in your mobile browser and add the app to the home screen.
+
+## How it works
+
+DietCalendar separates **recognition** from **nutrition calculation**. The model proposes food names and portions; matching and arithmetic happen in the application.
+
+```mermaid
+flowchart TD
+    P["Photo"] --> V["Ollama · image recognition"]
+    A["Voice"] --> W["Local Whisper · transcription"]
+    W --> T["Ollama · food extraction"]
+    V --> F["Food and portion candidates"]
+    T --> F
+    F --> M{"Food or pantry match?"}
+    M -->|Matched| C["Scale reference values by weight"]
+    M -->|Unmatched| E["Category-based estimate"]
+    U["Manual entry"] --> C
+    U --> X["Custom nutrition values"]
+    C --> D["SQLite meal journal"]
+    E --> D
+    X --> D
+    D --> R["Review and edit"]
+    R --> D
+    D --> J["Calendar · daily overview · statistics"]
+```
+
+For matched foods, the calculation is based on each saved per-100 g value:
+
+```text
+Portion nutrition = nutrition per 100 g × portion weight (g) / 100
+```
+
+This applies to energy, protein, fat and carbohydrate values. Recognition and lookup can be imperfect; unmatched foods use a category-based estimate, and cooking-oil assumptions can affect the result. Read the [product logic](docs/PRODUCT_LOGIC.md) for matching, rescaling and estimation rules.
+
+### Architecture
+
+```mermaid
+flowchart LR
+    B["Mobile browser / PWA"] --> API["FastAPI + static frontend"]
+    API --> S[("SQLite / photos / backups")]
+    API --> O["Host · Ollama"]
+    API --> W["Host · local Whisper"]
+```
+
+| Layer | Technology |
+| --- | --- |
+| Web interface | HTML, CSS, JavaScript, Service Worker |
+| Application | Python 3.12, FastAPI |
+| Storage | SQLite, local filesystem |
+| Optional local AI | Ollama, Qwen3-VL, faster-whisper |
+| Deployment | Docker Compose |
+
+AI services run separately on the host so the app container does not need to include model runtimes.
+
+## Privacy & data
+
+- **Self-hosted by default.** No cloud account or cloud synchronization is required.
+- **Local processing when configured.** The default AI endpoints point to host-side services. If you configure remote model endpoints, your inputs will be sent to those endpoints.
+- **Local storage.** The database, meal photos and backups live within the configured data directory.
+- **Portable backups.** Export and restore the journal as a ZIP archive containing its SQLite database, photos and manifest.
+- **Single-user design.** The default Docker port is bound to `127.0.0.1`. The passcode is not a substitute for securing public-facing infrastructure.
+
+Keep backups outside your application host as appropriate. See the [runbook](docs/RUNBOOK.md) for operational details.
+
+## Configuration
+
+Each instance is configured through environment variables.
+
+| Variable | Default / purpose |
+| --- | --- |
+| `PASSCODE` | Required; 4–12 digit login code. |
+| `APP_SECRET` | Required; randomly generated session-signing secret. |
+| `TZ` | `Asia/Shanghai`; calendar and statistics timezone. |
+| `OLLAMA_URL` | `http://host.docker.internal:11434/v1`; Ollama-compatible API endpoint. |
+| `VISION_MODEL` | `qwen3-vl:4b-instruct`; model used for recognition. |
+| `STT_URL` | `http://host.docker.internal:8791` in Docker; `http://127.0.0.1:8791` in local development. |
+| `DAILY_KCAL` / `PROTEIN_G` | Configurable display targets; application defaults are not dietary recommendations. |
+| `DATA_DIR` | Application data root; local development defaults to `~/Documents/DietCalendar/dev-data`. |
+| `DIETCAL_DATA_DIR` | Host data directory for Docker; defaults to `~/Documents/DietCalendar/data`, mounted as `/data`. |
+
+See [`.env.example`](.env.example) for the configuration template.
+
+## Development
+
+Use Python 3.12 and a configured `.env`. The example below starts a separate development instance on port 8792.
 
 ```bash
 python3.12 -m venv .venv
@@ -106,7 +214,7 @@ pip install -r requirements.txt
 DEV_PORT=8792 OLLAMA_URL=http://127.0.0.1:11434/v1 ./scripts/dev.sh
 ```
 
-在虚拟环境中运行测试，并为这一轮测试使用独立的数据目录。
+Run tests with an isolated, temporary data directory. Never point test commands at your real journal.
 
 ```bash
 (
@@ -116,12 +224,45 @@ DEV_PORT=8792 OLLAMA_URL=http://127.0.0.1:11434/v1 ./scripts/dev.sh
 )
 ```
 
-了解照片、语音和手动录入的处理流程，见[产品逻辑](docs/PRODUCT_LOGIC.md)和[项目结构](docs/PROJECT_MAP.md)。提交约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+<details>
+<summary><strong>Repository structure</strong></summary>
 
-## 致谢 / 来源
+```text
+app/        FastAPI application, SQLite and static PWA
+assets/     Application logo source files
+docs/       Product logic, design decisions and data-source audits
+scripts/    Development and maintenance scripts
+tests/      pytest test suite
+tools/      Host-side transcription service
+```
 
-内置种子库参考日本文部科学省（MEXT）、USDA FoodData Central 和《中国食物成分表》第 6 版（CFCT6），标记为 `EST` 的条目是估算值，详见[种子库审计](docs/SEED_AUDIT.md)。
+See the [project map](docs/PROJECT_MAP.md) for a more detailed overview.
 
-## 许可证
+</details>
 
-[MIT](LICENSE) © 2026 mcpvp1-macau
+## Documentation & contributing
+
+| Resource | Description |
+| --- | --- |
+| [Documentation index](docs/README.md) | Design decisions and technical notes |
+| [Product logic](docs/PRODUCT_LOGIC.md) | Recognition, matching and calculation rules |
+| [Operations runbook](docs/RUNBOOK.md) | Deployment and maintenance |
+| [Nutrition data audit](docs/SEED_AUDIT.md) | Reference sources and estimated entries |
+| [Contributing guide](CONTRIBUTING.md) | Development and commit conventions |
+
+Bug reports and focused contributions are welcome. Please use [GitHub Issues](https://github.com/mcpvp1-macau/diet-calendar/issues) for reproducible reports, and exclude private configuration, databases and meal photos.
+
+## Acknowledgments
+
+The built-in food reference dataset draws on the Japanese Ministry of Education, Culture, Sports, Science and Technology (MEXT), USDA FoodData Central, and the sixth edition of the Chinese Food Composition Tables (CFCT6). Entries labeled `EST` are estimates. Refer to the [source audit](docs/SEED_AUDIT.md) for details.
+
+The demo images and interface design context are documented in the [T229 design study](docs/T229_DESIGN_RESEARCH.md).
+
+## License
+
+DietCalendar is open-source software released under the [MIT License](LICENSE).
+
+<p align="center">
+  <img src="docs/images/readme/mark.svg" alt="DietCalendar mark" width="38"><br>
+  <sub>Made by <a href="https://github.com/mcpvp1-macau">mcpvp1-macau</a> · © 2026</sub>
+</p>

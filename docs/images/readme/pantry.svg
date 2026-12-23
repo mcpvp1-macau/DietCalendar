@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" role="img" aria-label="Pantry">
+  <rect x=".5" y=".5" width="47" height="47" rx="13" fill="#e5edff" stroke="#bdd0f4"/>
+  <g fill="none" stroke="#244d91" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 10h18v5l4 5v15a4 4 0 0 1-4 4H15a4 4 0 0 1-4-4V20l4-5zM15 15h18M11 23h26m-26 10h26"/><path d="M21 28h6"/></g>
+</svg>
