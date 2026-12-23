@@ -2,13 +2,15 @@
 
 # Evaluating meal photo recognition
 
-### A local vision pipeline, assessed with real meals
+### Grounded in real meals, designed for everyday use
 
-DietCalendar's photo recognition uses an iteratively refined structured prompt and has been assessed against real meals and can support everyday logging with user review. This exploratory evaluation replays the recognition and nutrition pipeline to examine agreement with existing records and guide future improvements.
+DietCalendar combines local vision recognition, a structured prompt and reference-based nutrition calculations to support everyday meal logging. This study replays the full pipeline on real meals to examine its performance and guide future improvements to food recognition, portion estimation and the product experience. Users can review foods and portions before relying on the estimates.
 
 <p align="center"><img src="images/vision-overview-en.svg" alt="Evaluation overview" width="100%"></p>
 
-## 01 / Study design
+## 01 / Research purpose and design
+
+The study explores how photo recognition can support everyday logging and uses real-meal evaluation to identify directions for continued improvement. Model estimates are compared with existing records.
 
 | Item | Method |
 | --- | --- |
@@ -25,7 +27,7 @@ The [vision source](../app/services/vision.py) shows the current prompt, model r
 
 ### The meals behind the evaluation
 
-<p align="center"><img src="images/vision-meals-thumbnail.png" alt="Low-resolution contact sheet of 29 evaluated meals" width="308"></p>
+<p align="center"><img src="images/vision-meals-contact-sheet.jpg" alt="Low-resolution contact sheet of 29 evaluated meals" width="308"></p>
 
 ## 02 / Evaluation workflow
 
