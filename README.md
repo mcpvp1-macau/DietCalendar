@@ -175,24 +175,15 @@ flowchart LR
 
 The application, database and model services are kept in separate layers. FastAPI serves the web interface and meal APIs; SQLite stores structured records, with photos and backups on the filesystem. Ollama handles visual and text understanding, while local Whisper processes audio. This keeps the Docker application lightweight and lets AI services use the host environment.
 
-## Photo recognition: design and evaluation
+## Photo recognition · evaluated on real meals
 
-Photo recognition is designed as a reviewable pipeline rather than a single calorie prediction. The [vision prompt](app/services/vision.py) requests a structured JSON list of food names, estimated edible cooked weights, cooking methods and model-reported confidence. It asks the model to use visible objects as portion references and explicitly excludes calorie numbers. The application then matches foods to reference data, applies its calculation and fallback rules, and lets the user review the result. Confidence is a model output, not a calibrated probability.
+We evaluated the local recognition and nutrition-calculation pipeline against real meals from a personal journal. The prompt requests structured food and portion estimates; nutrition calculations are handled separately, and results can be reviewed by the user.
 
-### Real-meal evaluation
+[![Vision evaluation: 30 sampled meals, 29 results, 37.2 percent median energy difference, and 5 results within 15 percent of the existing record](docs/images/vision-overview.svg)](docs/VISION_EVALUATION.zh-CN.md)
 
-On 23 December 2026, a local evaluation replayed the production recognition and nutrition-calculation pipeline on **30 stratified meals**, sampled with a fixed seed from 203 eligible meals in one personal journal. It used the first recognition photo per meal, `qwen3-vl:4b-instruct`, temperature 0 and the application prompt (SHA-256 prefix `72c6830b5b2a`). One meal failed recognition; the following comparisons use the 29 returned results.
+These figures compare model output with existing estimated records, not independently weighed ground truth. They help identify failure modes and guide improvements; food and portion estimates still require review.
 
-| Measure | Result compared with existing records |
-| --- | --- |
-| Median / mean absolute relative energy difference | 37.2% / 44.6% |
-| Within ±15% of recorded energy | 5 of 29 (17.2%) |
-| Median absolute relative total-weight difference | 29.7% |
-| Meals containing at least one category-based fallback | 14 of 29 |
-
-**Interpretation:** the reference records were themselves estimates, often from earlier recognition and user corrections, not independently weighed ground truth. These figures describe agreement with those records, not absolute accuracy; the small, single-user sample and one model cannot establish performance for other users or configurations. A close calorie total can also hide incorrect food identification. Estimates require user review and should not be treated as precise dietary or medical measurements.
-
-The evaluation exposed recurring issues: food misidentification, portion estimation, unmatched foods and automatic cooking-oil assumptions. These findings guide future work on food aliases and reference coverage, portion cues, review prompts and an independently weighed benchmark. The current study evaluated one prompt; it does not demonstrate an improvement over earlier prompts. Personal meal photos and individual records are not published.
+**[Explore the full research report →](docs/VISION_EVALUATION.zh-CN.md)** (Chinese) · Methods · Scatter plot · Prompt design · Error analysis
 
 ## Privacy & data
 
